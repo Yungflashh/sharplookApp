@@ -243,16 +243,8 @@ const CreateBookingScreen: React.FC = () => {
 
   // ── Clock picker ──────────────────────────────────────────────────────────
 
-  // Returns the earliest selectable time: now+30min when today is selected, undefined for future dates
-  const getMinimumPickerTime = (): Date | undefined => {
-    if (!selectedDate) return undefined;
-    const todayMidnight = new Date(); todayMidnight.setHours(0, 0, 0, 0);
-    const selMidnight   = new Date(selectedDate); selMidnight.setHours(0, 0, 0, 0);
-    if (selMidnight.getTime() !== todayMidnight.getTime()) return undefined;
-    const min = new Date();
-    min.setMinutes(min.getMinutes() + 30, 0, 0);
-    return min;
-  };
+  // No minimum time restriction — users can book at any time.
+  const getMinimumPickerTime = (): Date | undefined => undefined;
 
   const onTimeChange = (_event: any, date?: Date) => {
     if (Platform.OS === 'android') setShowTimePicker(false);
@@ -368,20 +360,6 @@ const CreateBookingScreen: React.FC = () => {
   const validateStep1 = () => {
     if (!selectedDate) { toast.error('Select a date', 'Please pick a date.'); return false; }
     if (!timeConfirmed) { toast.error('Select a time', 'Please tap the clock and pick a time.'); return false; }
-
-    // Block past times when today is selected
-    const todayMidnight = new Date(); todayMidnight.setHours(0, 0, 0, 0);
-    const selMidnight   = new Date(selectedDate); selMidnight.setHours(0, 0, 0, 0);
-    if (selMidnight.getTime() === todayMidnight.getTime()) {
-      const chosen = new Date();
-      chosen.setHours(pickerTime.getHours(), pickerTime.getMinutes(), 0, 0);
-      const cutoff = new Date();
-      cutoff.setMinutes(cutoff.getMinutes() + 30, 0, 0);
-      if (chosen < cutoff) {
-        toast.error('Time already passed', 'Please select a time at least 30 minutes from now.');
-        return false;
-      }
-    }
     return true;
   };
   const validateStep2 = () => {
