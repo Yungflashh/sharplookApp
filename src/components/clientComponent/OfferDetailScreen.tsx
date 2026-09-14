@@ -204,7 +204,7 @@ const OfferDetailScreen: React.FC = () => {
         return;
       }
 
-      toast.error('Error', message || handleAPIError(error).message);
+      toast.error('Error', handleAPIError(error).message || message);
     } finally {
       setSubmitting(false);
     }

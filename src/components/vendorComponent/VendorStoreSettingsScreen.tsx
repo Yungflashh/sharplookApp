@@ -20,7 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import { vendorAPI, userAPI, categoriesAPI } from '@/api/api';
+import { vendorAPI, userAPI, categoriesAPI, handleAPIError } from '@/api/api';
 import socketService from '@/services/socket.service';
 import { getStoredUser } from '@/utils/authHelper';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -330,7 +330,7 @@ const VendorStoreSettingsScreen: React.FC = () => {
             toast.success('Success', 'Cover photo updated');
           }
         } catch (err: any) {
-          toast.error('Error', err?.response?.data?.message || 'Failed to upload cover photo');
+          toast.error('Error', handleAPIError(err).message || 'Failed to upload cover photo');
         } finally {
           setUploadingCover(false);
         }
@@ -356,7 +356,7 @@ const VendorStoreSettingsScreen: React.FC = () => {
           setVendorAvatar(uri);
           toast.success('Success', 'Profile photo updated');
         } catch (err: any) {
-          toast.error('Error', err?.response?.data?.message || 'Failed to upload photo');
+          toast.error('Error', handleAPIError(err).message || 'Failed to upload photo');
         } finally {
           setUploadingAvatar(false);
         }
@@ -429,7 +429,7 @@ const VendorStoreSettingsScreen: React.FC = () => {
       }
     } catch (error: any) {
       console.error('❌ Error uploading document:', error);
-      toast.error('Error', error.response?.data?.message || 'Failed to upload document');
+      toast.error('Error', handleAPIError(error).message || 'Failed to upload document');
     } finally {
       setUploadingDocument(false);
     }
@@ -459,7 +459,7 @@ const VendorStoreSettingsScreen: React.FC = () => {
           setKycStatus('not_submitted');
           toast.success('Removed', 'Document removed successfully');
         } catch (error: any) {
-          toast.error('Error', error.response?.data?.message || 'Failed to remove document');
+          toast.error('Error', handleAPIError(error).message || 'Failed to remove document');
         } finally {
           setUploadingDocument(false);
         }
@@ -536,7 +536,7 @@ const VendorStoreSettingsScreen: React.FC = () => {
       console.error('❌ Error details:', error.response?.data);
       toast.error(
         'Error',
-        error.response?.data?.message || 'Failed to update store settings'
+        handleAPIError(error).message || 'Failed to update store settings'
       );
     } finally {
       setSaving(false);

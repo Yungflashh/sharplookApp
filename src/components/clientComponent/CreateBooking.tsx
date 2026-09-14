@@ -478,7 +478,7 @@ const CreateBookingScreen: React.FC = () => {
       }
 
       const apiError = handleAPIError(error);
-      toast.error('Booking Error', message || apiError.message || 'Failed to create booking');
+      toast.error('Booking Error', apiError.message || message || 'Failed to create booking');
     } finally { setLoading(false); }
   };
 

@@ -12,7 +12,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { referralAPI } from '@/api/api';
+import { referralAPI, handleAPIError } from '@/api/api';
 import { toast } from '@/components/ui/Toast';
 import ConfirmationModal from '@/components/ConfirmationModal';
 
@@ -40,8 +40,8 @@ const ApplyReferralCode: React.FC<ApplyReferralCodeProps> = ({ navigation, onSuc
       onSuccess?.();
       navigation.goBack();
     } catch (error: any) {
-      const message = error.response?.data?.message || 'Failed to apply referral code';
-      toast.error('Error', message);
+      const apiError = handleAPIError(error);
+      toast.error('Error', apiError.message || 'Failed to apply referral code');
     } finally {
       setLoading(false);
     }
