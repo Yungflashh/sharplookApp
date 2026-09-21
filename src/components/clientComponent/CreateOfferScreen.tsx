@@ -48,6 +48,7 @@ const CreateOfferScreen: React.FC = () => {
     preferredTime: '',
     flexibility: 'flexible' as 'flexible' | 'specific' | 'urgent',
     expiresInDays: 7,
+    partySize: 1,
   });
 
   useEffect(() => { loadCategories(); }, []);
@@ -131,6 +132,7 @@ const CreateOfferScreen: React.FC = () => {
         preferredTime: form.preferredTime || undefined,
         flexibility: form.flexibility,
         expiresInDays: form.expiresInDays,
+        partySize: form.partySize,
       };
       if (form.serviceType === 'home' || form.serviceType === 'both') payload.location = form.location;
       const res = await offerAPI.createOffer(payload, selectedImages);
@@ -273,6 +275,38 @@ const CreateOfferScreen: React.FC = () => {
                   </TouchableOpacity>
                 );
               })}
+            </View>
+          </View>
+
+          {/* Group size */}
+          <View style={s.group}>
+            <Text style={s.label}>How many people?</Text>
+            <View style={s.partyRow}>
+              <View style={s.partyLeft}>
+                <Ionicons name="people-outline" size={20} color={PINK} />
+                <Text style={s.partyLabel}>
+                  {form.partySize === 1 ? 'Just me' : `${form.partySize} people`}
+                </Text>
+              </View>
+              <View style={s.stepperRow}>
+                <TouchableOpacity
+                  onPress={() => setForm(f => ({ ...f, partySize: Math.max(1, f.partySize - 1) }))}
+                  disabled={form.partySize <= 1}
+                  activeOpacity={0.7}
+                  style={[s.stepperBtn, form.partySize <= 1 && s.stepperBtnDisabled]}
+                >
+                  <Ionicons name="remove" size={18} color={form.partySize <= 1 ? '#D1D5DB' : PINK} />
+                </TouchableOpacity>
+                <Text style={s.stepperCount}>{form.partySize}</Text>
+                <TouchableOpacity
+                  onPress={() => setForm(f => ({ ...f, partySize: Math.min(10, f.partySize + 1) }))}
+                  disabled={form.partySize >= 10}
+                  activeOpacity={0.7}
+                  style={[s.stepperBtn, form.partySize >= 10 && s.stepperBtnDisabled]}
+                >
+                  <Ionicons name="add" size={18} color={form.partySize >= 10 ? '#D1D5DB' : PINK} />
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
 
@@ -575,6 +609,25 @@ const s = StyleSheet.create({
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: PINK },
 
   budgetRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 0 },
+
+  partyRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: '#fff', borderRadius: 12,
+    paddingHorizontal: 14, paddingVertical: 14,
+    borderWidth: 1, borderColor: '#F3E6EC',
+  },
+  partyLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  partyLabel: { fontSize: 14, fontWeight: '700', color: TEXT1 },
+  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepperBtn: {
+    width: 32, height: 32, borderRadius: 16,
+    backgroundColor: '#FEE2F0', alignItems: 'center', justifyContent: 'center',
+  },
+  stepperBtnDisabled: { backgroundColor: '#F3F4F6' },
+  stepperCount: {
+    minWidth: 22, textAlign: 'center',
+    fontSize: 16, fontWeight: '800', color: TEXT1,
+  },
   budgetPrefix: { fontSize: 20, fontWeight: '800', color: PINK, marginRight: 6, paddingVertical: 13 },
   budgetInput: { flex: 1, fontSize: 20, fontWeight: '800', color: TEXT1, paddingVertical: 13 },
   budgetSuffix: { fontSize: 13, color: TEXT3, fontWeight: '600' },

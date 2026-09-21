@@ -2,7 +2,7 @@ import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'ax
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 const API_BASE_URL = __DEV__
-  ? 'http://192.168.100.35:5500/api/v1'
+  ? 'http://10.71.96.66:5500/api/v1'
   : 'https://sharplook-backend-production.onrender.com/api/v1';
 const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -847,6 +847,7 @@ export const bookingAPI = {
     location?: {
       coordinates: [number, number]; // [longitude, latitude]
     };
+    partySize?: number;
   }) => {
     const response = await api.post('/bookings/price-preview', data);
     return response.data;
@@ -864,6 +865,7 @@ export const bookingAPI = {
       coordinates: [number, number];
     };
     clientNotes?: string;
+    partySize?: number;
   }) => {
     const response = await api.post('/bookings', bookingData);
     return response.data;
@@ -974,6 +976,7 @@ export const bookingAPI = {
     preferredTime?: string;
     flexibility?: 'flexible' | 'specific' | 'urgent';
     expiresInDays?: number;
+    partySize?: number;
   }, images?: any[]) => {
     try {
       const token = await AsyncStorage.getItem('accessToken');
@@ -995,6 +998,7 @@ export const bookingAPI = {
       if (offerData.preferredTime) formData.append('preferredTime', offerData.preferredTime);
       if (offerData.flexibility) formData.append('flexibility', offerData.flexibility);
       if (offerData.expiresInDays) formData.append('expiresInDays', String(offerData.expiresInDays));
+      if (offerData.partySize) formData.append('partySize', String(offerData.partySize));
 
       
       for (let i = 0; i < images.length; i++) {

@@ -9,7 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { offerAPI, promoAPI, handleAPIError } from '@/api/api';
+import { offerAPI, promoAPI, sharpPayAPI, handleAPIError } from '@/api/api';
 
 const BG     = '#FFF5F9';
 const CARD   = '#FFFFFF';
@@ -41,6 +41,7 @@ interface Offer {
   title: string;
   description: string;
   proposedPrice: number;
+  partySize?: number;
   status: string;
   serviceType: 'home' | 'shop' | 'both';
   responses: OfferResponse[];
@@ -94,6 +95,7 @@ const OfferDetailScreen: React.FC = () => {
   const [selectedForAccept, setSelectedForAccept] = useState<string | null>(null);
   const [counterPrice,      setCounterPrice]      = useState('');
   const [confirmModal, setConfirmModal] = useState({ visible: false, title: '', message: '', onConfirm: () => {} });
+  const [walletBalance, setWalletBalance] = useState(0);
 
   const [activePromo, setActivePromo] = useState<{
     id: string;
@@ -157,6 +159,9 @@ const OfferDetailScreen: React.FC = () => {
   const handleAcceptResponse = (responseId: string) => {
     setSelectedForAccept(responseId);
     setShowPaymentModal(true);
+    sharpPayAPI.getBalance()
+      .then(r => { if (r?.success) setWalletBalance(r.data?.balance ?? 0); })
+      .catch(() => {});
   };
 
   const runAccept = async (
@@ -337,6 +342,9 @@ const OfferDetailScreen: React.FC = () => {
         <View style={s.card}>
           <Text style={s.sectionTitle}>Details</Text>
           <InfoRow icon="pricetag-outline"  label="Budget"       value={`₦${offer.proposedPrice.toLocaleString()}`} />
+          {!!offer.partySize && offer.partySize > 1 && (
+            <InfoRow icon="people-outline"  label="For"          value={`${offer.partySize} people`} />
+          )}
           <InfoRow icon="swap-horizontal"   label="Service"      value={SVC_LABEL[offer.serviceType] ?? offer.serviceType} />
           {offer.location && (offer.serviceType === 'home' || offer.serviceType === 'both') && (
             <InfoRow icon="location-outline" label="Location" value={`${offer.location.city}, ${offer.location.state}`} />
@@ -505,15 +513,6 @@ const OfferDetailScreen: React.FC = () => {
             </View>
             <Text style={s.sheetSub}>How do you want to pay for this booking?</Text>
 
-            <TouchableOpacity style={s.payOpt} onPress={() => processAccept('wallet')} disabled={submitting} activeOpacity={0.8}>
-              <Ionicons name="wallet-outline" size={22} color={PINK} />
-              <View style={s.flex}>
-                <Text style={s.payOptTitle}>SharpPay Wallet</Text>
-                <Text style={s.payOptSub}>Instant payment from your wallet</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={TEXT3} />
-            </TouchableOpacity>
-
             <TouchableOpacity style={s.payOpt} onPress={() => processAccept('card')} disabled={submitting} activeOpacity={0.8}>
               <Ionicons name="card-outline" size={22} color={PINK} />
               <View style={s.flex}>
@@ -522,6 +521,17 @@ const OfferDetailScreen: React.FC = () => {
               </View>
               <Ionicons name="chevron-forward" size={18} color={TEXT3} />
             </TouchableOpacity>
+
+            {walletBalance > 0 && (
+              <TouchableOpacity style={s.payOpt} onPress={() => processAccept('wallet')} disabled={submitting} activeOpacity={0.8}>
+                <Ionicons name="wallet-outline" size={22} color={PINK} />
+                <View style={s.flex}>
+                  <Text style={s.payOptTitle}>LookReal Pay</Text>
+                  <Text style={s.payOptSub}>Balance: ₦{walletBalance.toLocaleString()}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={TEXT3} />
+              </TouchableOpacity>
+            )}
 
             <View style={s.escrowNote}>
               <Ionicons name="shield-checkmark-outline" size={15} color={PINK} />

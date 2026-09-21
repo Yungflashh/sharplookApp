@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -157,6 +157,7 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
   const [bankSearchQuery, setBankSearchQuery] = useState('');
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const insets = useSafeAreaInsets();
+  const pinInputRef = useRef<TextInput>(null);
 
   // Manual keyboard tracking: KAV inside a translucent Android modal adds
   // residual padding for the nav-bar insets even with the keyboard closed,
@@ -233,6 +234,7 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
   };
 
   const handleWithdrawal = async () => {
+    Keyboard.dismiss();
     if (pin.length !== 4) { toast.error('Invalid PIN', 'PIN must be 4 digits'); return; }
     try {
       setLoading(true);
@@ -314,7 +316,7 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
             <ScrollView
               contentContainerStyle={styles.scroll}
               showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
+              keyboardShouldPersistTaps="always"
             >
               {step === 1 ? (
                 <>
@@ -557,8 +559,16 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
                   <View style={{ position: 'relative' }}>
                     {/* Hidden functional input (autofocuses; keyboard drives the visible boxes) */}
                     <TextInput
+                      ref={pinInputRef}
                       value={pin}
-                      onChangeText={t => setPin(t.replace(/[^0-9]/g, '').slice(0, 4))}
+                      onChangeText={t => {
+                        const next = t.replace(/[^0-9]/g, '').slice(0, 4);
+                        setPin(next);
+                        if (next.length === 4) {
+                          pinInputRef.current?.blur();
+                          Keyboard.dismiss();
+                        }
+                      }}
                       keyboardType="numeric"
                       maxLength={4}
                       style={styles.pinHidden}

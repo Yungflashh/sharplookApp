@@ -92,6 +92,13 @@ export const loginUser = async (email: string, password: string): Promise<AuthRe
       await AsyncStorage.setItem('refreshToken', refreshToken);
       await AsyncStorage.setItem('userData', JSON.stringify(user));
       await AsyncStorage.setItem('isAuthenticated', 'true');
+      // Clear any stale email-verification gate left over from an abandoned
+      // registration flow. If the backend accepted email+password login, the
+      // account is verified — otherwise it would have returned an error.
+      // Without this, checkAuthStatus keeps returning isAuthenticated=false
+      // and the RootNavigator never switches to Main, spinning the login
+      // loader forever.
+      await AsyncStorage.removeItem('emailVerificationPending');
       await updateLastActive();
 
       const isVendor = user.isVendor === true;

@@ -168,23 +168,16 @@ const PaymentMethodModal: React.FC<PaymentMethodModalProps> = ({
                 </Text>
               </View>
 
-              {/* SharpPAY Wallet Option */}
+              {/* Paystack Card Option (default) */}
               <TouchableOpacity
-                onPress={handlePayFromWallet}
+                onPress={handlePayWithCard}
                 disabled={paying}
                 className="rounded-2xl overflow-hidden border-2"
-                style={{
-                  borderColor: canPayFromWallet ? '#eb278d' : '#d1d5db',
-                  opacity: paying ? 0.6 : 1,
-                }}
+                style={{ borderColor: '#eb278d', opacity: paying ? 0.6 : 1 }}
                 activeOpacity={0.8}
               >
                 <LinearGradient
-                  colors={
-                    canPayFromWallet
-                      ? ['#eb278d', '#f472b6']
-                      : ['#f9fafb', '#f3f4f6']
-                  }
+                  colors={['#eb278d', '#f472b6']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   className="p-5"
@@ -193,67 +186,71 @@ const PaymentMethodModal: React.FC<PaymentMethodModalProps> = ({
                     <View className="flex-row items-center">
                       <View
                         className="h-12 w-12 items-center justify-center rounded-full mr-3"
-                        style={{
-                          backgroundColor: canPayFromWallet
-                            ? 'rgba(255,255,255,0.3)'
-                            : '#e5e7eb',
-                        }}
+                        style={{ backgroundColor: 'rgba(255,255,255,0.3)' }}
                       >
-                        <Ionicons
-                          name="wallet"
-                          size={24}
-                          color={canPayFromWallet ? '#fff' : '#6b7280'}
-                        />
+                        <Ionicons name="card" size={24} color="#fff" />
                       </View>
                       <View>
-                        <Text
-                          className="text-lg font-bold"
-                          style={{
-                            color: canPayFromWallet ? '#fff' : '#111827',
-                          }}
-                        >
-                          SharpPAY Wallet
+                        <Text className="text-lg font-bold" style={{ color: '#fff' }}>
+                          Card Payment
                         </Text>
-                        <Text
-                          className="text-sm"
-                          style={{
-                            color: canPayFromWallet
-                              ? 'rgba(255,255,255,0.8)'
-                              : '#6b7280',
-                          }}
-                        >
+                        <Text className="text-sm" style={{ color: 'rgba(255,255,255,0.85)' }}>
+                          Pay with Debit/Credit Card
+                        </Text>
+                      </View>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color="rgba(255,255,255,0.9)" />
+                  </View>
+                  <View
+                    className="rounded-xl p-3"
+                    style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
+                  >
+                    <View className="flex-row items-center">
+                      <Ionicons name="shield-checkmark" size={16} color="#fff" />
+                      <Text className="ml-2 text-sm font-medium text-white">
+                        Secured by Paystack
+                      </Text>
+                    </View>
+                  </View>
+                </LinearGradient>
+              </TouchableOpacity>
+
+              {/* LookReal Pay — only shown if the wallet has any balance */}
+              {walletBalance > 0 && (
+                <TouchableOpacity
+                  onPress={handlePayFromWallet}
+                  disabled={paying}
+                  className="bg-white border-2 border-gray-200 rounded-2xl p-5"
+                  style={{ opacity: paying ? 0.6 : 1 }}
+                  activeOpacity={0.8}
+                >
+                  <View className="flex-row items-center justify-between mb-3">
+                    <View className="flex-row items-center">
+                      <View className="h-12 w-12 items-center justify-center rounded-full bg-pink-100 mr-3">
+                        <Ionicons name="wallet" size={24} color="#eb278d" />
+                      </View>
+                      <View>
+                        <Text className="text-lg font-bold text-gray-900">LookReal Pay</Text>
+                        <Text className="text-sm text-gray-600">
                           Balance: {formatPrice(walletBalance)}
                         </Text>
                       </View>
                     </View>
-
                     {canPayFromWallet ? (
-                      <View className="bg-white/20 px-3 py-1.5 rounded-full">
-                        <Text className="text-xs font-bold text-white">
-                          ⚡ INSTANT
-                        </Text>
+                      <View className="bg-pink-100 px-3 py-1.5 rounded-full">
+                        <Text className="text-xs font-bold text-pink-700">⚡ INSTANT</Text>
                       </View>
                     ) : (
-                      <View className="bg-red-100 px-3 py-1.5 rounded-full">
-                        <Text className="text-xs font-bold text-red-700">
-                          Low Balance
-                        </Text>
+                      <View className="bg-orange-100 px-3 py-1.5 rounded-full">
+                        <Text className="text-xs font-bold text-orange-700">Low Balance</Text>
                       </View>
                     )}
                   </View>
-
                   {canPayFromWallet ? (
-                    <View
-                      className="rounded-xl p-3"
-                      style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
-                    >
+                    <View className="bg-pink-50 rounded-xl p-3">
                       <View className="flex-row items-center">
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={16}
-                          color="#fff"
-                        />
-                        <Text className="ml-2 text-sm font-medium text-white">
+                        <Ionicons name="checkmark-circle" size={16} color="#eb278d" />
+                        <Text className="ml-2 text-sm font-medium text-pink-900">
                           Instant payment • No fees
                         </Text>
                       </View>
@@ -261,51 +258,12 @@ const PaymentMethodModal: React.FC<PaymentMethodModalProps> = ({
                   ) : (
                     <View className="bg-orange-50 rounded-xl p-3">
                       <Text className="text-sm text-orange-800">
-                        <Text className="font-bold">
-                          Need {formatPrice(shortfall)} more
-                        </Text>{' '}
-                        to pay from wallet
+                        <Text className="font-bold">Need {formatPrice(shortfall)} more</Text> to pay from wallet
                       </Text>
                     </View>
                   )}
-                </LinearGradient>
-              </TouchableOpacity>
-
-              {/* Paystack Card Option */}
-              <TouchableOpacity
-                onPress={handlePayWithCard}
-                disabled={paying}
-                className="bg-white border-2 border-gray-200 rounded-2xl p-5"
-                style={{ opacity: paying ? 0.6 : 1 }}
-                activeOpacity={0.8}
-              >
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center">
-                    <View className="h-12 w-12 items-center justify-center rounded-full bg-blue-100 mr-3">
-                      <Ionicons name="card" size={24} color="#3b82f6" />
-                    </View>
-                    <View>
-                      <Text className="text-lg font-bold text-gray-900">
-                        Card Payment
-                      </Text>
-                      <Text className="text-sm text-gray-600">
-                        Pay with Debit/Credit Card
-                      </Text>
-                    </View>
-                  </View>
-
-                  <Ionicons name="chevron-forward" size={20} color="#9ca3af" />
-                </View>
-
-                <View className="mt-3 bg-blue-50 rounded-xl p-3">
-                  <View className="flex-row items-center">
-                    <Ionicons name="shield-checkmark" size={16} color="#3b82f6" />
-                    <Text className="ml-2 text-sm text-blue-800">
-                      Secured by Paystack
-                    </Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
+                </TouchableOpacity>
+              )}
 
               {/* Payment Loading Indicator */}
               {paying && (

@@ -11,6 +11,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { getStoredUser, updateStoredUser } from '@/utils/authHelper';
 import { userAPI, handleAPIError } from '@/api/api';
 import { toast } from '@/components/ui/Toast';
+import LocationPickerModal, { LocationResult } from '@/components/LocationPickerModal';
 
 const PRIMARY   = '#E04079';
 const BG        = '#FCE4EC';
@@ -77,6 +78,11 @@ const PersonalInformationScreen: React.FC = () => {
   const [submittingEmail, setSubmittingEmail] = useState(false);
   const [cancellingEmail, setCancellingEmail] = useState(false);
 
+  // Location state
+  const [location, setLocation] = useState<LocationResult | null>(null);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
+
   useEffect(() => { loadUserData(); }, []);
 
   const loadUserData = async () => {
@@ -93,8 +99,18 @@ const PersonalInformationScreen: React.FC = () => {
           emailChangeStatus:         (userData as any).emailChangeStatus         || '',
           emailChangeRejectionReason:(userData as any).emailChangeRejectionReason|| '',
         });
+        const loc = (userData as any).location;
+        if (loc && (loc.address || (Array.isArray(loc.coordinates) && loc.coordinates.length === 2))) {
+          setLocation({
+            coordinates: loc.coordinates ?? [0, 0],
+            address: loc.address ?? '',
+            city: loc.city ?? '',
+            state: loc.state ?? '',
+            country: loc.country ?? 'Nigeria',
+          });
+        }
       }
-      // Fetch fresh profile to get email change status
+      // Fetch fresh profile to get email change status + location
       try {
         const res = await userAPI.getProfile();
         if (res.success && res.data?.user) {
@@ -105,10 +121,55 @@ const PersonalInformationScreen: React.FC = () => {
             emailChangeStatus:          u.emailChangeStatus          || '',
             emailChangeRejectionReason: u.emailChangeRejectionReason || '',
           }));
+          const loc = u.location;
+          if (loc && (loc.address || (Array.isArray(loc.coordinates) && loc.coordinates.length === 2))) {
+            setLocation({
+              coordinates: loc.coordinates ?? [0, 0],
+              address: loc.address ?? '',
+              city: loc.city ?? '',
+              state: loc.state ?? '',
+              country: loc.country ?? 'Nigeria',
+            });
+          }
         }
       } catch (_) {}
     } finally {
       setInitialLoading(false);
+    }
+  };
+
+  const handleLocationConfirm = async (result: LocationResult) => {
+    setShowLocationPicker(false);
+    setSavingLocation(true);
+    try {
+      const response = await userAPI.updateLocation({
+        type: 'Point',
+        coordinates: result.coordinates,
+        address: result.address,
+        city: result.city,
+        state: result.state,
+        country: result.country || 'Nigeria',
+      });
+      if (response.success) {
+        setLocation(result);
+        const userData = await getStoredUser();
+        if (userData) {
+          (userData as any).location = {
+            type: 'Point',
+            coordinates: result.coordinates,
+            address: result.address,
+            city: result.city,
+            state: result.state,
+            country: result.country || 'Nigeria',
+          };
+          await updateStoredUser(userData);
+        }
+        toast.success('Saved!', 'Your location has been updated');
+      }
+    } catch (error) {
+      toast.error('Error', handleAPIError(error).message);
+    } finally {
+      setSavingLocation(false);
     }
   };
 
@@ -396,6 +457,43 @@ const PersonalInformationScreen: React.FC = () => {
               </TouchableOpacity>
             )}
           </View>
+
+          {/* Location */}
+          <View style={styles.fieldWrap}>
+            <Text style={styles.fieldLabel}>Your Location</Text>
+            <TouchableOpacity
+              onPress={() => setShowLocationPicker(true)}
+              activeOpacity={0.75}
+              disabled={savingLocation}
+              style={styles.locationCard}
+            >
+              <View style={styles.locationIconWrap}>
+                {savingLocation ? (
+                  <ActivityIndicator size="small" color={PRIMARY} />
+                ) : (
+                  <Ionicons name="location" size={18} color={PRIMARY} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                {location?.address ? (
+                  <>
+                    <Text style={styles.locationAddress} numberOfLines={2}>{location.address}</Text>
+                    {(location.city || location.state) && (
+                      <Text style={styles.locationSub} numberOfLines={1}>
+                        {[location.city, location.state].filter(Boolean).join(', ')}
+                      </Text>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.locationAddressEmpty}>Set your location</Text>
+                    <Text style={styles.locationSub}>So we can show vendors near you</Text>
+                  </>
+                )}
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#C4A0B0" />
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
 
@@ -410,6 +508,13 @@ const PersonalInformationScreen: React.FC = () => {
           </LinearGradient>
         </TouchableOpacity>
       </View>
+
+      <LocationPickerModal
+        visible={showLocationPicker}
+        onClose={() => setShowLocationPicker(false)}
+        onConfirm={handleLocationConfirm}
+        initialLocation={location}
+      />
 
       {/* Email Change Modal */}
       <Modal
@@ -564,6 +669,28 @@ const styles = StyleSheet.create({
     marginTop: 8, alignSelf: 'flex-end',
   },
   changeEmailText: { fontSize: 12, fontWeight: '600', color: PRIMARY },
+
+  // Location
+  locationCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: WHITE, borderRadius: 14,
+    paddingHorizontal: 14, paddingVertical: 14,
+    ...Platform.select({
+      ios:     { shadowColor: '#E04079', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4 },
+      android: { elevation: 1 },
+    }),
+  },
+  locationIconWrap: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: '#FEE2F0', alignItems: 'center', justifyContent: 'center',
+  },
+  locationAddress: {
+    fontSize: 14, fontWeight: '700', color: TEXT_DARK, marginBottom: 2,
+  },
+  locationAddressEmpty: {
+    fontSize: 14, fontWeight: '600', color: PRIMARY, marginBottom: 2,
+  },
+  locationSub: { fontSize: 12, color: TEXT_GRAY },
 
   // Footer
   footer: {

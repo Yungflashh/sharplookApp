@@ -24,8 +24,10 @@ import FilterModal from '@/components/FilterModal';
 import VendorCard from '@/components/clientComponent/VendorCard';
 import {
   userAPI, vendorAPI, categoriesAPI, servicesAPI, notificationAPI,
-  messageAPI, productAPI, cartAPI, savedAPI, handleAPIError,
+  messageAPI, productAPI, cartAPI, savedAPI, bookingAPI, handleAPIError,
 } from '@/api/api';
+import GettingStartedCard, { ChecklistItem } from '@/components/GettingStartedCard';
+import OnboardingModals, { ActionableBooking } from '@/components/OnboardingModals';
 import {
   parseVendors, extractVendorsFromResponse, FormattedVendor, sortVendors,
 } from '@/utils/vendorUtils';
@@ -156,6 +158,8 @@ const ClientDashboardScreen: React.FC = () => {
   const [cartItemsCount, setCartItemsCount] = useState(0);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const [bookingsCount, setBookingsCount] = useState(0);
+  const [clientBookings, setClientBookings] = useState<any[]>([]);
   const [filters, setFilters] = useState({
     searchName: '', category: '', minPrice: '', maxPrice: '',
     minDuration: '', maxDuration: '', status: 'all', sortBy: 'name', sortOrder: 'asc',
@@ -286,6 +290,18 @@ const ClientDashboardScreen: React.FC = () => {
     } catch {}
   };
 
+  const fetchBookingsCount = async () => {
+    try {
+      const r = await bookingAPI.getMyBookings({ role: 'client', limit: 20 });
+      if (r.success) {
+        const list: any[] = r.data?.bookings ?? (Array.isArray(r.data) ? r.data : []) ?? [];
+        setClientBookings(list);
+        const total = r.data?.pagination?.total ?? list.length ?? 0;
+        setBookingsCount(total || 0);
+      }
+    } catch {}
+  };
+
   const fetchCategories = async () => {
     try {
       const r = await categoriesAPI.getActiveCategories();
@@ -367,6 +383,7 @@ const ClientDashboardScreen: React.FC = () => {
         fetchUserProfile(), fetchCategories(), fetchTopVendors(),
         fetchSponsoredProducts(), fetchCartCount(),
         fetchUnreadNotificationCount(), fetchUnreadMessagesCount(),
+        fetchBookingsCount(),
       ]);
     } finally { setLoading(false); }
   };
@@ -462,6 +479,63 @@ const ClientDashboardScreen: React.FC = () => {
   const getUserDisplayName = () =>
     userProfile?.user?.firstName || userProfile?.firstName || 'User';
 
+  // ── Getting Started checklist ──
+  const up: any = userProfile?.user ?? userProfile ?? {};
+  const profileDone = !!(up.avatar && up.phone);
+  const locationDone = !!(up.location?.address || up.location?.coordinates);
+
+  const hasCompletedBooking = clientBookings.some(
+    b => String(b?.status ?? '').toLowerCase() === 'completed',
+  );
+
+  const actionableBooking: ActionableBooking | null = (() => {
+    const actionable = clientBookings.find(b => {
+      const st = String(b?.status ?? '').toLowerCase();
+      return st === 'pending' || st === 'accepted' || st === 'confirmed' || st === 'in_progress' || st === 'inprogress';
+    });
+    if (!actionable) return null;
+    const vpName =
+      actionable.vendor?.vendorProfile?.businessName ??
+      (actionable.vendor
+        ? `${actionable.vendor.firstName ?? ''} ${actionable.vendor.lastName ?? ''}`.trim()
+        : actionable.vendorName ?? 'Vendor');
+    return {
+      _id: actionable._id,
+      status: String(actionable.status ?? '').toLowerCase(),
+      serviceName: actionable.service?.name ?? actionable.serviceName ?? 'Service',
+      otherPartyName: vpName || 'Vendor',
+      scheduledDate: actionable.scheduledDate ?? actionable.date,
+      scheduledTime: actionable.scheduledTime ?? actionable.time,
+    };
+  })();
+
+  const checklistItems: ChecklistItem[] = [
+    {
+      key: 'profile',
+      label: 'Complete your profile',
+      subtitle: 'Add a photo and phone number',
+      done: profileDone,
+      icon: 'person-outline',
+      onPress: () => navigation.navigate('PersonalInformation' as any),
+    },
+    {
+      key: 'location',
+      label: 'Set your location',
+      subtitle: 'So we can show vendors nearby',
+      done: locationDone,
+      icon: 'location-outline',
+      onPress: () => navigation.navigate('PersonalInformation' as any),
+    },
+    {
+      key: 'booking',
+      label: 'Book your first service',
+      subtitle: 'Get pampered — you deserve it',
+      done: bookingsCount > 0,
+      icon: 'calendar-outline',
+      onPress: () => navigation.navigate('AllVendors' as any),
+    },
+  ];
+
   // ────────────────────────────────────────────────────────────
   return (
     // backgroundColor matches header white so status-bar area blends seamlessly
@@ -540,6 +614,19 @@ const ClientDashboardScreen: React.FC = () => {
         contentContainerStyle={{ paddingBottom: 100 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={P} colors={[P]} />}
       >
+        {/* ── Getting Started checklist ── */}
+        {!searchQuery.trim() && (
+          <View style={{ paddingTop: 16 }}>
+            <GettingStartedCard
+              role="client"
+              items={checklistItems}
+              ready={!!userProfile && !loading}
+              primaryColor={P}
+              accentColor="#B5315F"
+            />
+          </View>
+        )}
+
         {/* ── Hero Banner Carousel ── */}
         {!searchQuery.trim() && (
           <View style={s.bannerSection}>
@@ -909,6 +996,17 @@ const ClientDashboardScreen: React.FC = () => {
         categories={categories.map(c => ({ _id: c.id, name: c.name }))}
         onApply={handleApplyFilters}
         onReset={handleResetFilters}
+      />
+
+      <OnboardingModals
+        role="client"
+        checklistItems={checklistItems}
+        actionableBooking={actionableBooking}
+        hasCompletedBooking={hasCompletedBooking}
+        ready={!!userProfile && !loading}
+        primaryColor={P}
+        accentColor="#B5315F"
+        onBookingAction={(id) => navigation.navigate('BookingDetail', { bookingId: id })}
       />
     </SafeAreaView>
   );

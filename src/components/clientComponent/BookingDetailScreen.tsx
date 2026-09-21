@@ -45,7 +45,7 @@ type OtherPartyResult = VendorPartyInfo | ClientPartyInfo | null;
 interface BookingDetail {
   _id: string;
   bookingNumber?: string;
-  bookingType?: 'service_based' | 'offer_based';
+  bookingType?: 'service_based' | 'offer_based' | 'standard';
   service?: {
     _id: string;
     name: string;
@@ -92,6 +92,7 @@ interface BookingDetail {
   servicePrice: number;
   distanceCharge: number;
   distanceKm?: number;
+  partySize?: number;
   totalAmount: number;
   vendorAmount?: number;
   promoApplied?: boolean;
@@ -1358,6 +1359,12 @@ const BookingDetailScreen: React.FC = () => {
                   value={`${booking.duration} minutes`}
                 />
               )}
+              {!!booking.partySize && booking.partySize > 1 && (
+                <DetailRow
+                  icon="people-outline"
+                  value={`For ${booking.partySize} people`}
+                />
+              )}
             </View>
           </View>
 
@@ -1366,8 +1373,12 @@ const BookingDetailScreen: React.FC = () => {
             <Text style={styles.cardTitle}>{isVendor ? 'Earnings Breakdown' : 'Price Breakdown'}</Text>
             <View style={{ gap: 10 }}>
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Service fee</Text>
-                <Text style={styles.priceValue}>{formatPrice(booking.servicePrice)}</Text>
+                <Text style={styles.priceLabel}>
+                  Service fee{booking.bookingType !== 'offer_based' && booking.partySize && booking.partySize > 1 ? ` × ${booking.partySize}` : ''}
+                </Text>
+                <Text style={styles.priceValue}>
+                  {formatPrice(booking.bookingType === 'offer_based' ? booking.servicePrice : booking.servicePrice * (booking.partySize ?? 1))}
+                </Text>
               </View>
               {booking.distanceCharge > 0 && (
                 <View style={styles.priceRow}>
@@ -1392,7 +1403,7 @@ const BookingDetailScreen: React.FC = () => {
               <View style={styles.priceRow}>
                 <Text style={styles.priceTotalLabel}>{isVendor ? 'You earn' : 'Total'}</Text>
                 <Text style={styles.priceTotalValue}>
-                  {formatPrice(isVendor ? (booking.vendorAmount ?? (booking.servicePrice + booking.distanceCharge)) : booking.totalAmount)}
+                  {formatPrice(isVendor ? (booking.vendorAmount ?? ((booking.bookingType === 'offer_based' ? booking.servicePrice : booking.servicePrice * (booking.partySize ?? 1)) + booking.distanceCharge)) : booking.totalAmount)}
                 </Text>
               </View>
               {/* Vendor-only: promo bonus badge */}

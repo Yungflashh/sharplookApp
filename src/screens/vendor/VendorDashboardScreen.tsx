@@ -10,9 +10,11 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { RootStackParamList } from '@/types/navigation.types';
 import KycGateModal from '@/components/KycGateModal';
+import GettingStartedCard, { ChecklistItem } from '@/components/GettingStartedCard';
+import OnboardingModals, { ActionableBooking } from '@/components/OnboardingModals';
 import {
   vendorAPI, walletAPI, bookingAPI, analyticsAPI,
-  userAPI, notificationAPI, messageAPI, offerAPI, handleAPIError,
+  userAPI, notificationAPI, messageAPI, offerAPI, servicesAPI, handleAPIError,
 } from '@/api/api';
 import socketService from '@/services/socket.service';
 import WalletFundingModal from '@/components/WalletFundingModal';
@@ -69,6 +71,7 @@ const VendorDashboardScreen: React.FC = () => {
   const [wallet, setWallet]                 = useState({ balance: 0, escrow: 0, earned: 0 });
   const [stats, setStats]                   = useState({ bookings: 0, orders: 0, rating: 0 });
   const [schedule, setSchedule]             = useState<any[]>([]);
+  const [allBookings, setAllBookings]       = useState<any[]>([]);
   const [analytics, setAnalytics]           = useState<any>(null);
   const [chartVals, setChartVals]           = useState<number[]>([10, 20, 15, 30, 25, 40, 35]);
   const [chartLabels, setChartLabels]       = useState(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
@@ -77,6 +80,7 @@ const VendorDashboardScreen: React.FC = () => {
   const [notifs, setNotifs]                 = useState(0);
   const [msgs, setMsgs]                     = useState(0);
   const [offerCount, setOfferCount]         = useState(0);
+  const [servicesCount, setServicesCount]   = useState(0);
   const [fundModal, setFundModal]           = useState(false);
   const [withdrawModal, setWithdrawModal]   = useState(false);
 
@@ -167,6 +171,7 @@ const VendorDashboardScreen: React.FC = () => {
         const br = await bookingAPI.getMyBookings({ role: 'vendor', limit: 50 });
         if (br.success) {
           const all: any[] = br.data?.bookings ?? br.data ?? [];
+          setAllBookings(all);
           const s = new Date(); s.setHours(0, 0, 0, 0);
           const e = new Date(s); e.setDate(e.getDate() + 1);
           setSchedule(
@@ -183,6 +188,15 @@ const VendorDashboardScreen: React.FC = () => {
         if (or.success) {
           const total = or.data?.pagination?.total ?? (or.data?.offers ?? or.data ?? []).length;
           setOfferCount(total);
+        }
+      } catch {}
+
+      // services count — checklist signal
+      try {
+        const sr = await servicesAPI.getMyServices();
+        if (sr.success) {
+          const list = sr.data?.services ?? sr.data ?? [];
+          setServicesCount(Array.isArray(list) ? list.length : 0);
         }
       } catch {}
 
@@ -224,6 +238,74 @@ const VendorDashboardScreen: React.FC = () => {
   const name    = profile?.businessName ?? profile?.firstName ?? 'Vendor';
   const active  = profile?.isActive !== false;
   const earn    = analytics?.earnings?.value ?? 0;
+
+  const vp = profile?.vendorProfile;
+  const storeProfileDone = !!(
+    vp?.businessName &&
+    vp?.businessDescription &&
+    Array.isArray(vp?.categories) && vp.categories.length > 0
+  );
+  const availabilityDone = !!vp?.availabilitySchedule && Object.values(vp.availabilitySchedule)
+    .some((d: any) => d && d.isAvailable);
+
+  const hasCompletedBooking = allBookings.some(
+    b => String(b?.status ?? '').toLowerCase() === 'completed',
+  );
+
+  const actionableBooking: ActionableBooking | null = (() => {
+    const actionable = allBookings.find(b => {
+      const st = String(b?.status ?? '').toLowerCase();
+      return st === 'pending' || st === 'accepted' || st === 'confirmed' || st === 'in_progress' || st === 'inprogress';
+    });
+    if (!actionable) return null;
+    const clientName = actionable.client
+      ? `${actionable.client.firstName ?? ''} ${actionable.client.lastName ?? ''}`.trim()
+      : actionable.clientName ?? 'Client';
+    return {
+      _id: actionable._id,
+      status: String(actionable.status ?? '').toLowerCase(),
+      serviceName: actionable.service?.name ?? actionable.serviceName ?? 'Service',
+      otherPartyName: clientName || 'Client',
+      scheduledDate: actionable.scheduledDate ?? actionable.date,
+      scheduledTime: actionable.scheduledTime ?? actionable.time,
+    };
+  })();
+
+  const checklistItems: ChecklistItem[] = [
+    {
+      key: 'store',
+      label: 'Set up your store profile',
+      subtitle: 'Business name, description & category',
+      done: storeProfileDone,
+      icon: 'storefront-outline',
+      onPress: () => navigation.navigate('VendorStoreSettings' as any),
+    },
+    {
+      key: 'kyc',
+      label: 'Complete KYC verification',
+      subtitle: 'Required to accept bookings',
+      done: kycStatus === 'approved',
+      icon: 'shield-checkmark-outline',
+      onPress: () => navigation.navigate('VendorStoreSettings' as any),
+    },
+    {
+      key: 'service',
+      label: 'Add your first service',
+      subtitle: 'So clients can find and book you',
+      done: servicesCount > 0,
+      icon: 'briefcase-outline',
+      onPress: () => navigation.navigate('Services' as any),
+    },
+    {
+      key: 'availability',
+      label: 'Set your availability',
+      subtitle: 'Working days and hours',
+      done: availabilityDone,
+      icon: 'time-outline',
+      onPress: () => navigation.navigate('VendorStoreSettings' as any),
+    },
+  ];
+
   const eChg    = analytics?.earnings?.change ?? 0;
   const bChg    = analytics?.bookings?.change ?? 0;
   const oChg    = analytics?.orders?.change ?? 0;
@@ -324,6 +406,15 @@ const VendorDashboardScreen: React.FC = () => {
           </LinearGradient>
         </View>
 
+        {/* GETTING STARTED CHECKLIST */}
+        <GettingStartedCard
+          role="vendor"
+          items={checklistItems}
+          ready={!!profile}
+          primaryColor={PINK}
+          accentColor={PK2}
+        />
+
         {/* STATS — no card, three inline items on BG */}
         <View style={s.statsRow}>
           {[
@@ -404,6 +495,7 @@ const VendorDashboardScreen: React.FC = () => {
               const price = b.vendorAmount ?? b.totalPrice ?? b.price ?? 0;
               const av    = b.client?.avatar ?? null;
               const isPromo = !!b.promoApplied;
+              const partySize = Number(b.partySize ?? 1);
 
               return (
                 <TouchableOpacity
@@ -431,6 +523,12 @@ const VendorDashboardScreen: React.FC = () => {
                       <Text style={[s.stTxt, { color: st.fg }]}>{st.label}</Text>
                     </View>
                     <Text style={s.schedPrice}>{money(price)}</Text>
+                    {partySize > 1 && (
+                      <View style={s.partyTag}>
+                        <Ionicons name="people" size={9} color="#1E40AF" />
+                        <Text style={s.partyTagTxt}>For {partySize}</Text>
+                      </View>
+                    )}
                     {isPromo && (
                       <View style={s.promoTag}>
                         <Ionicons name="gift" size={9} color="#B5315F" />
@@ -540,6 +638,17 @@ const VendorDashboardScreen: React.FC = () => {
         onSuccess={loadAll}
         currentBalance={wallet.balance}
       />
+
+      <OnboardingModals
+        role="vendor"
+        checklistItems={checklistItems}
+        actionableBooking={actionableBooking}
+        hasCompletedBooking={hasCompletedBooking}
+        ready={!!profile}
+        primaryColor={PINK}
+        accentColor={PK2}
+        onBookingAction={(id) => navigation.navigate('BookingDetail', { bookingId: id })}
+      />
     </View>
   );
 };
@@ -633,6 +742,16 @@ const s = StyleSheet.create({
     borderRadius: 8,
   },
   promoTagTxt: { fontSize: 9, fontWeight: '700', color: '#B5315F' },
+  partyTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#DBEAFE',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  partyTagTxt: { fontSize: 9, fontWeight: '700', color: '#1E40AF' },
   emptyWrap: { backgroundColor: CARD, borderRadius: 18, paddingVertical: 32, alignItems: 'center', gap: 10 },
   emptyTxt: { fontSize: 13, color: T3, fontWeight: '500' },
 

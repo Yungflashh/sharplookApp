@@ -119,8 +119,11 @@ const CreateBookingScreen: React.FC = () => {
   const [totalAmount, setTotalAmount] = useState(service.basePrice || 0);
   const [priceLoading, setPriceLoading] = useState(false);
 
+  // Group booking — same service for N people (1-10). Distance still charged once.
+  const [partySize, setPartySize] = useState(1);
+
   // Payment
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('wallet');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [walletBalance, setWalletBalance] = useState(0);
   const [walletLoading, setWalletLoading] = useState(true);
 
@@ -140,7 +143,9 @@ const CreateBookingScreen: React.FC = () => {
     discountAmount: number;
     minServicePrice: number;
     slotsRemaining: number;
+    appliesTo: 'ALL' | 'HOME_SERVICE' | 'IN_SHOP' | string;
     userEligible: boolean;
+    userAlreadyRedeemed: boolean;
   } | null>(null);
   const [promoSoldOutModal, setPromoSoldOutModal] = useState<{
     visible: boolean;
@@ -172,7 +177,7 @@ const CreateBookingScreen: React.FC = () => {
   useEffect(() => { fetchWalletBalance(); tryGetDistance(); fetchActivePromo(); }, []);
   // Re-fetch balance when screen regains focus (e.g. returning from WalletPayment)
   useFocusEffect(useCallback(() => { fetchWalletBalance(); }, []));
-  useEffect(() => { setTotalAmount(servicePrice + distanceCharge); }, [servicePrice, distanceCharge]);
+  useEffect(() => { setTotalAmount((servicePrice * partySize) + distanceCharge); }, [servicePrice, distanceCharge, partySize]);
   useEffect(() => { if (step === 3) fetchPricePreview(); }, [step]);
 
   const tryGetDistance = async () => {
@@ -212,7 +217,9 @@ const CreateBookingScreen: React.FC = () => {
           discountAmount: res.data.active.discountAmount || 0,
           minServicePrice: res.data.active.minServicePrice || 0,
           slotsRemaining: res.data.active.slotsRemaining || 0,
+          appliesTo: res.data.active.appliesTo || 'ALL',
           userEligible: !!res.data.userEligible,
+          userAlreadyRedeemed: !!res.data.userAlreadyRedeemed,
         });
       } else {
         setActivePromo(null);
@@ -225,7 +232,7 @@ const CreateBookingScreen: React.FC = () => {
   const fetchPricePreview = async () => {
     try {
       setPriceLoading(true);
-      const previewData: any = { serviceId: service._id, serviceType: locationType };
+      const previewData: any = { serviceId: service._id, serviceType: locationType, partySize };
       if (locationType === 'home' && clientLocation?.coordinates) {
         previewData.location = { coordinates: clientLocation.coordinates };
       }
@@ -237,7 +244,7 @@ const CreateBookingScreen: React.FC = () => {
       }
     } catch {
       setDistanceCharge(0);
-      setTotalAmount(service.basePrice);
+      setTotalAmount(service.basePrice * partySize);
     } finally { setPriceLoading(false); }
   };
 
@@ -378,12 +385,38 @@ const CreateBookingScreen: React.FC = () => {
 
   // Promo applies when server marked user eligible, slots remain, price qualifies,
   // and no coupon is stacked. Coupon takes priority if user manually entered one.
+  // Service price is compared using the SCALED total (basePrice × partySize) because
+  // that's what the backend uses to claim the promo slot — otherwise group bookings
+  // whose per-unit price is below the min would silently miss out.
+  const promoBookingTypeMatch =
+    !activePromo ||
+    activePromo.appliesTo === 'ALL' ||
+    (activePromo.appliesTo === 'HOME_SERVICE' && locationType === 'home') ||
+    (activePromo.appliesTo === 'IN_SHOP' && locationType === 'shop');
+
   const promoApplicable =
     !appliedCoupon &&
     !!activePromo &&
     activePromo.userEligible &&
     activePromo.slotsRemaining > 0 &&
-    servicePrice >= activePromo.minServicePrice;
+    promoBookingTypeMatch &&
+    (servicePrice * partySize) >= activePromo.minServicePrice;
+
+  // Surface WHY the promo isn't applying, so users understand instead of
+  // wondering why the banner never shows up.
+  const promoIneligibleReason: string | null = (() => {
+    if (!activePromo || appliedCoupon || promoApplicable) return null;
+    if (activePromo.userAlreadyRedeemed) return "You've already used this promo.";
+    if (activePromo.slotsRemaining <= 0) return 'This promo just sold out.';
+    if (!promoBookingTypeMatch) {
+      if (activePromo.appliesTo === 'HOME_SERVICE') return 'This promo is for home service bookings only.';
+      if (activePromo.appliesTo === 'IN_SHOP') return 'This promo is for in-shop bookings only.';
+    }
+    if ((servicePrice * partySize) < activePromo.minServicePrice) {
+      return `Booking must be at least ₦${activePromo.minServicePrice.toLocaleString()} to qualify.`;
+    }
+    return null;
+  })();
 
   const promoDiscount = promoApplicable && activePromo ? activePromo.discountAmount : 0;
 
@@ -406,6 +439,7 @@ const CreateBookingScreen: React.FC = () => {
         scheduledTime: fmt24h(pickerTime),
         serviceType: locationType,
         paymentMethod,
+        partySize,
         ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
         ...(opts.expectPromo ? { expectPromo: true } : {}),
       };
@@ -546,6 +580,45 @@ const CreateBookingScreen: React.FC = () => {
                 </View>
                 <View style={ss.priceChip}>
                   <Text style={ss.priceChipTxt}>₦{servicePrice.toLocaleString()}</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Group size */}
+            <Text style={ss.secLabel}>How many people?</Text>
+            <View style={ss.card}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={ss.partyIconBox}>
+                  <Ionicons name="people-outline" size={22} color={PINK} />
+                </View>
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={ss.partyTitle}>
+                    {partySize === 1 ? 'Just me' : `${partySize} people`}
+                  </Text>
+                  <Text style={ss.partySub}>
+                    {partySize === 1
+                      ? 'Booking for yourself'
+                      : `Service is charged per person (₦${servicePrice.toLocaleString()} × ${partySize})`}
+                  </Text>
+                </View>
+                <View style={ss.stepperRow}>
+                  <TouchableOpacity
+                    onPress={() => setPartySize(n => Math.max(1, n - 1))}
+                    disabled={partySize <= 1}
+                    activeOpacity={0.7}
+                    style={[ss.stepperBtn, partySize <= 1 && ss.stepperBtnDisabled]}
+                  >
+                    <Ionicons name="remove" size={18} color={partySize <= 1 ? '#D1D5DB' : PINK} />
+                  </TouchableOpacity>
+                  <Text style={ss.stepperCount}>{partySize}</Text>
+                  <TouchableOpacity
+                    onPress={() => setPartySize(n => Math.min(10, n + 1))}
+                    disabled={partySize >= 10}
+                    activeOpacity={0.7}
+                    style={[ss.stepperBtn, partySize >= 10 && ss.stepperBtnDisabled]}
+                  >
+                    <Ionicons name="add" size={18} color={partySize >= 10 ? '#D1D5DB' : PINK} />
+                  </TouchableOpacity>
                 </View>
               </View>
             </View>
@@ -791,6 +864,7 @@ const CreateBookingScreen: React.FC = () => {
 
               {[
                 { label: 'Service',  value: service.name },
+                { label: 'For',      value: partySize === 1 ? 'Just me' : `${partySize} people` },
                 { label: 'Date',     value: selectedDate ? formatDateShort(selectedDate) : '—' },
                 { label: 'Time',     value: timeConfirmed ? fmt12h(pickerTime) : '—' },
                 { label: 'Duration', value: durationLabel() },
@@ -814,8 +888,12 @@ const CreateBookingScreen: React.FC = () => {
                 ? <ActivityIndicator color={PINK} style={{ marginTop: 10 }} />
                 : <>
                     <View style={ss.confRow}>
-                      <Text style={ss.confLabel}>Service fee</Text>
-                      <Text style={ss.confValue}>₦{servicePrice.toLocaleString()}</Text>
+                      <Text style={ss.confLabel}>
+                        Service fee{partySize > 1 ? ` × ${partySize}` : ''}
+                      </Text>
+                      <Text style={ss.confValue}>
+                        ₦{(servicePrice * partySize).toLocaleString()}
+                      </Text>
                     </View>
                     {distanceCharge > 0 && (
                       <View style={ss.confRow}>
@@ -851,34 +929,6 @@ const CreateBookingScreen: React.FC = () => {
           <View style={{ paddingTop: 16 }}>
             <Text style={ss.stepQ}>Choose Payment Method</Text>
 
-            {/* LookReal Pay */}
-            <TouchableOpacity
-              onPress={() => setPaymentMethod('wallet')}
-              activeOpacity={0.85}
-              style={[ss.payCard, paymentMethod === 'wallet' && ss.payCardSel]}
-            >
-              <View style={ss.lrLogo}><Text style={ss.lrLogoTxt}>LR</Text></View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={ss.payTitle}>LookReal Pay</Text>
-                <Text style={ss.paySub}>Pay with wallet balance</Text>
-                {walletLoading
-                  ? <ActivityIndicator size="small" color={PINK} style={{ marginTop: 6 }} />
-                  : <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 10 }}>
-                      <Text style={[ss.walletBal, walletBalance < payableAmount && { color: '#EF4444' }]}>
-                        ₦{walletBalance.toLocaleString()}
-                      </Text>
-                      <TouchableOpacity onPress={() => setShowAddBalance(true)} activeOpacity={0.8} style={ss.addBalBtn}>
-                        <Ionicons name="add-circle-outline" size={13} color={PINK} />
-                        <Text style={ss.addBalTxt}> Add to balance</Text>
-                      </TouchableOpacity>
-                    </View>
-                }
-              </View>
-              <View style={[ss.radio, paymentMethod === 'wallet' && ss.radioSel]}>
-                {paymentMethod === 'wallet' && <View style={ss.radioDot} />}
-              </View>
-            </TouchableOpacity>
-
             {/* Paystack */}
             <TouchableOpacity
               onPress={() => setPaymentMethod('card')}
@@ -895,6 +945,33 @@ const CreateBookingScreen: React.FC = () => {
               </View>
             </TouchableOpacity>
 
+            {/* LookReal Pay — only shown when the user actually has wallet balance */}
+            {!walletLoading && walletBalance > 0 && (
+              <TouchableOpacity
+                onPress={() => setPaymentMethod('wallet')}
+                activeOpacity={0.85}
+                style={[ss.payCard, paymentMethod === 'wallet' && ss.payCardSel]}
+              >
+                <View style={ss.lrLogo}><Text style={ss.lrLogoTxt}>LR</Text></View>
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={ss.payTitle}>LookReal Pay</Text>
+                  <Text style={ss.paySub}>Pay with wallet balance</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 10 }}>
+                    <Text style={[ss.walletBal, walletBalance < payableAmount && { color: '#EF4444' }]}>
+                      ₦{walletBalance.toLocaleString()}
+                    </Text>
+                    <TouchableOpacity onPress={() => setShowAddBalance(true)} activeOpacity={0.8} style={ss.addBalBtn}>
+                      <Ionicons name="add-circle-outline" size={13} color={PINK} />
+                      <Text style={ss.addBalTxt}> Add to balance</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+                <View style={[ss.radio, paymentMethod === 'wallet' && ss.radioSel]}>
+                  {paymentMethod === 'wallet' && <View style={ss.radioDot} />}
+                </View>
+              </TouchableOpacity>
+            )}
+
             {/* Promo banner (auto-applied) */}
             {promoApplicable && activePromo && (
               <View style={ss.promoBanner}>
@@ -906,6 +983,17 @@ const CreateBookingScreen: React.FC = () => {
                   <Text style={ss.promoSub}>
                     {activePromo.name} · Only {activePromo.slotsRemaining} slot{activePromo.slotsRemaining === 1 ? '' : 's'} left
                   </Text>
+                </View>
+              </View>
+            )}
+
+            {/* Explain why the promo isn't applying, so users aren't left guessing */}
+            {!promoApplicable && activePromo && promoIneligibleReason && (
+              <View style={ss.promoInelig}>
+                <Ionicons name="information-circle-outline" size={16} color="#B45309" style={{ marginTop: 1 }} />
+                <View style={{ flex: 1, marginLeft: 8 }}>
+                  <Text style={ss.promoIneligTitle}>Promo not applied</Text>
+                  <Text style={ss.promoIneligTxt}>{promoIneligibleReason}</Text>
                 </View>
               </View>
             )}
@@ -1257,6 +1345,27 @@ const ss = StyleSheet.create({
 
   // Location step
   stepQ: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 14 },
+
+  // Group booking stepper
+  partyIconBox: {
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: '#FEE2F0', alignItems: 'center', justifyContent: 'center',
+  },
+  partyTitle: { fontSize: 14, fontWeight: '700', color: '#111827', marginBottom: 3 },
+  partySub: { fontSize: 12, color: '#6B7280' },
+  stepperRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+  },
+  stepperBtn: {
+    width: 32, height: 32, borderRadius: 16,
+    backgroundColor: '#FEE2F0', alignItems: 'center', justifyContent: 'center',
+  },
+  stepperBtnDisabled: { backgroundColor: '#F3F4F6' },
+  stepperCount: {
+    minWidth: 22, textAlign: 'center',
+    fontSize: 16, fontWeight: '800', color: '#111827',
+  },
+
   locCard: {
     backgroundColor: '#fff',
     borderRadius: 18,
@@ -1477,6 +1586,17 @@ const ss = StyleSheet.create({
   },
   promoTitle: { fontSize: 14, fontWeight: '800', color: '#831843' },
   promoSub: { fontSize: 12, color: '#9F1239', marginTop: 2 },
+  promoInelig: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFBEB',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  promoIneligTitle: { fontSize: 12, fontWeight: '700', color: '#92400E' },
+  promoIneligTxt: { fontSize: 12, color: '#B45309', marginTop: 2, lineHeight: 16 },
 
   // Promo sold-out modal
   soldOutBackdrop: {

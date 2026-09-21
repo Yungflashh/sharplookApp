@@ -2,7 +2,7 @@
   "expo": {
     "name": "LookReal",
     "slug": "LookReal",
-    "version": "3.0.1",
+    "version": "3.0.2",
     "scheme": "lookreal",
     "web": {
       "favicon": "./assets/favicon.png"
@@ -52,7 +52,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.techtrove.sharplook",
-      "buildNumber": "28",
+      "buildNumber": "31",
       "associatedDomains": [
         "applinks:lookreal.beauty"
       ],
@@ -88,7 +88,7 @@
           "apiKey": "AIzaSyC4HrzyzoHcXeoN3-TH2ogjtzxPUZX9ngk"
         }
       },
-      "versionCode": 62,
+      "versionCode": 65,
       "intentFilters": [
         {
           "action": "VIEW",
@@ -150,7 +150,7 @@
     },
     "updates": {
       "enabled": true,
-      "checkAutomatically": "ON_ERROR_RECOVERY",
+      "checkAutomatically": "ON_LOAD",
       "url": "https://u.expo.dev/6a6fc629-797c-4054-b04c-aeccbc956c41"
     },
     "extra": {
