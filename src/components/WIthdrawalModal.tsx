@@ -178,6 +178,16 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
     else { setAccountName(''); setAccountVerified(false); }
   }, [bankCode, accountNumber]);
 
+  // Auto-submit as soon as the 4th PIN digit lands. Android's Confirm-tap has
+  // been unreliable inside translucent Modals even with keyboardShouldPersistTaps="always";
+  // firing the endpoint on completion removes the button-tap step entirely.
+  useEffect(() => {
+    if (step === 2 && pin.length === 4 && !loading) {
+      handleWithdrawal();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pin, step]);
+
   const fetchBanks = async () => {
     try {
       setLoadingBanks(true);
