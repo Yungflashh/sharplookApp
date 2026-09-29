@@ -307,7 +307,12 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
             <View style={styles.header}>
               <View style={styles.headerLeft}>
                 {step === 2 && (
-                  <TouchableOpacity onPress={() => setStep(1)} style={styles.iconBtn} activeOpacity={0.7}>
+                  <TouchableOpacity
+                    onPress={() => setStep(1)}
+                    disabled={loading}
+                    style={[styles.iconBtn, loading && { opacity: 0.4 }]}
+                    activeOpacity={0.7}
+                  >
                     <Ionicons name="chevron-back" size={20} color={INK} />
                   </TouchableOpacity>
                 )}
@@ -316,7 +321,12 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
                   <Text style={styles.headerSub}>{step === 1 ? 'Bank account details' : 'Confirm with your PIN'}</Text>
                 </View>
               </View>
-              <TouchableOpacity onPress={handleClose} style={styles.iconBtn} activeOpacity={0.7}>
+              <TouchableOpacity
+                onPress={handleClose}
+                disabled={loading}
+                style={[styles.iconBtn, loading && { opacity: 0.4 }]}
+                activeOpacity={0.7}
+              >
                 <Ionicons name="close" size={20} color={INK} />
               </TouchableOpacity>
             </View>
@@ -600,7 +610,14 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
                       })}
                     </View>
                   </View>
-                  <Text style={styles.pinHint}>Enter your 4-digit security PIN</Text>
+                  {loading ? (
+                    <View style={styles.processingRow}>
+                      <ActivityIndicator size="small" color={PINK} />
+                      <Text style={styles.processingTxt}>Processing withdrawal…</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.pinHint}>Enter your 4-digit security PIN</Text>
+                  )}
 
                   {/* Security note (pink, on-brand) */}
                   <View style={styles.security}>
@@ -816,6 +833,11 @@ const styles = StyleSheet.create({
   pinBoxFilled: { backgroundColor: PINK_BG, borderColor: PINK },
   pinBoxDot: { width: 14, height: 14, borderRadius: 7, backgroundColor: PINK },
   pinHint: { fontSize: 12, color: INK_2, textAlign: 'center', marginTop: 12, marginBottom: 18, fontWeight: '500' },
+  processingRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    marginTop: 14, marginBottom: 16,
+  },
+  processingTxt: { fontSize: 13, color: PINK, fontWeight: '700', letterSpacing: -0.1 },
 
   // Security
   security: {
