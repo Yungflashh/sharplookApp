@@ -1,8 +1,9 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import { notifyAuthChanged } from '@/utils/authEvents';
 const API_BASE_URL = __DEV__
-  ? 'http://10.71.96.66:5500/api/v1'
+  ? 'http://10.11.91.66:5500/api/v1'
   : 'https://sharplook-backend-production.onrender.com/api/v1';
 const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -11,6 +12,39 @@ const api: AxiosInstance = axios.create({
     'Content-Type': 'application/json'
   }
 });
+// One refresh at a time: concurrent 401s all wait on the same request.
+// The backend rotates the refresh token on every refresh, so parallel
+// refreshes would invalidate each other and log the user out.
+let refreshPromise: Promise<string> | null = null;
+
+export const refreshAccessToken = (): Promise<string> => {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = await AsyncStorage.getItem('refreshToken');
+      if (!refreshToken) throw new Error('No refresh token');
+      try {
+        const response = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken });
+        const { accessToken, refreshToken: newRefreshToken } = response.data.data;
+        await AsyncStorage.setItem('accessToken', accessToken);
+        if (newRefreshToken) await AsyncStorage.setItem('refreshToken', newRefreshToken);
+        return accessToken as string;
+      } catch (refreshError: any) {
+        console.error('🔴 Token Refresh Error:', refreshError?.message);
+        // Only log out when the server rejected the refresh token —
+        // a network blip shouldn't kick the user to the login screen.
+        if (refreshError?.response) {
+          await AsyncStorage.multiRemove(['accessToken', 'refreshToken', 'userData', 'isAuthenticated']);
+          notifyAuthChanged();
+        }
+        throw refreshError;
+      }
+    })().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+};
+
 api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   const token = await AsyncStorage.getItem('accessToken');
   if (token && config.headers) {
@@ -45,8 +79,12 @@ api.interceptors.response.use(response => {
     _networkRetry?: boolean;
   };
 
-  // Auto-retry once on network errors (handles Render cold starts)
-  if (!error.response && !originalRequest._networkRetry && error.code !== 'ECONNABORTED') {
+  // Auto-retry once on network errors (handles Render cold starts).
+  // Only for read-only methods — a POST/PUT may have reached the server
+  // (payment, withdrawal, booking) and replaying it could duplicate it.
+  const method = (originalRequest?.method || 'get').toLowerCase();
+  const isIdempotent = ['get', 'head', 'options'].includes(method);
+  if (!error.response && isIdempotent && !originalRequest._networkRetry && error.code !== 'ECONNABORTED') {
     originalRequest._networkRetry = true;
     console.log('🔄 Network error, retrying request:', originalRequest.url);
     return api(originalRequest);
@@ -54,25 +92,13 @@ api.interceptors.response.use(response => {
 
   if (error.response?.status === 401 && !originalRequest._retry) {
     originalRequest._retry = true;
-    try {
-      const refreshToken = await AsyncStorage.getItem('refreshToken');
-      if (refreshToken) {
-        const response = await axios.post(`${API_BASE_URL}/auth/refresh`, {
-          refreshToken
-        });
-        const {
-          accessToken
-        } = response.data.data;
-        await AsyncStorage.setItem('accessToken', accessToken);
-        if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-        }
-        return api(originalRequest);
+    const hasRefreshToken = !!(await AsyncStorage.getItem('refreshToken'));
+    if (hasRefreshToken) {
+      const accessToken = await refreshAccessToken();
+      if (originalRequest.headers) {
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
       }
-    } catch (refreshError) {
-      console.error('🔴 Token Refresh Error:', refreshError);
-      await AsyncStorage.multiRemove(['accessToken', 'refreshToken', 'userData', 'isAuthenticated']);
-      return Promise.reject(refreshError);
+      return api(originalRequest);
     }
   }
   return Promise.reject(error);
