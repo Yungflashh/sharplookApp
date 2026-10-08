@@ -110,7 +110,7 @@ const VendorStoreSettingsScreen: React.FC = () => {
     loadData();
     checkLocationPermission();
     requestMediaLibraryPermission();
-    socketService.onKycStatusChanged((data) => {
+    const offKyc = socketService.onKycStatusChanged((data) => {
       setKycStatus(data.kycStatus);
       if (data.kycStatus === 'approved') {
         toast.success('KYC Approved', 'Your identity is verified. Documents are now locked for security.');
@@ -118,7 +118,7 @@ const VendorStoreSettingsScreen: React.FC = () => {
         toast.error('KYC Rejected', data.rejectionReason ?? 'Please re-upload valid documents.');
       }
     });
-    return () => { socketService.removeListener('kyc:status:changed'); };
+    return offKyc;
   }, []);
 
   const requestMediaLibraryPermission = async () => {

@@ -86,21 +86,19 @@ const VendorDashboardScreen: React.FC = () => {
 
   useEffect(() => {
     socketService.connect();
-    socketService.onNewMessage(() => setMsgs(p => p + 1));
-    socketService.onNewOffer(() => setOfferCount(p => p + 1));
-    socketService.onKycStatusChanged((data) => {
+    const offs = [
+      socketService.onNewMessage(() => setMsgs(p => p + 1)),
+      socketService.onNewOffer(() => setOfferCount(p => p + 1)),
+      socketService.onKycStatusChanged((data) => {
       setKycStatus(data.kycStatus);
       if (data.kycStatus === 'approved') {
         toast.success('KYC Approved', 'Your identity has been verified. All features are now unlocked!');
       } else if (data.kycStatus === 'rejected') {
         toast.error('KYC Rejected', data.rejectionReason ?? 'Please re-upload valid documents.');
       }
-    });
-    return () => {
-      socketService.removeListener('message:new');
-      socketService.removeListener('offer:new');
-      socketService.removeListener('kyc:status:changed');
-    };
+      }),
+    ];
+    return () => offs.forEach(off => off());
   }, []);
 
   useFocusEffect(useCallback(() => {

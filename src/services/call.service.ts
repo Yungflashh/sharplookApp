@@ -21,6 +21,7 @@ class CallService {
   private initialized: boolean = false;
   private currentUserId: string | null = null;
   private registeredSocketId: string | null = null;
+  private socketUnsubs: Array<() => void> = [];
 
   public async initialize() {
     // Cache the current user ID for synchronous self-call filtering
@@ -62,8 +63,16 @@ class CallService {
     this.listeners[event].forEach((callback) => callback(data));
   }
 
+  private listen(event: string, callback: (data: any) => void) {
+    this.socketUnsubs.push(socketService.on(event, callback));
+  }
+
+  // Registered on every initialize() (cold start, each login). Drop the
+  // previous set first so incoming-call events don't fire twice.
   private setupSocketListeners() {
-    socketService.on('call:initiated', (data: any) => {
+    this.socketUnsubs.forEach((unsub) => unsub());
+    this.socketUnsubs = [];
+    this.listen('call:initiated', (data: any) => {
       console.log('📞 Call initiated:', data);
       
       
@@ -77,7 +86,7 @@ class CallService {
       this.emit('call:initiated', data);
     });
 
-    socketService.on('call:incoming', (data: any) => {
+    this.listen('call:incoming', (data: any) => {
       const callerId = data.caller?._id || data.caller?.id;
       console.log('📞 Incoming call received:', callerId, 'type:', data.type, 'myStatus:', this.callStatus, 'myId:', this.currentUserId);
 
@@ -112,39 +121,39 @@ class CallService {
       this.callStatus = 'incoming';
       this.emit('call:incoming', data);
     });
-    socketService.on('call:ringing', (data: any) => {
+    this.listen('call:ringing', (data: any) => {
       console.log('📞 Call ringing (receiver is online):', data);
       this.emit('call:ringing', data);
     });
 
-    socketService.on('call:accepted', (data: any) => {
+    this.listen('call:accepted', (data: any) => {
       console.log('📞 Call accepted:', data);
       this.callStatus = 'connected';
       this.emit('call:accepted', data);
     });
 
-    socketService.on('call:rejected', (data: any) => {
+    this.listen('call:rejected', (data: any) => {
       console.log('📞 Call rejected:', data);
       this.callData = null;
       this.callStatus = 'idle';
       this.emit('call:rejected', data);
     });
 
-    socketService.on('call:ended', (data: any) => {
+    this.listen('call:ended', (data: any) => {
       console.log('📞 Call ended:', data);
       this.callData = null;
       this.callStatus = 'idle';
       this.emit('call:ended', data);
     });
 
-    socketService.on('call:cancelled', (data: any) => {
+    this.listen('call:cancelled', (data: any) => {
       console.log('📞 Call cancelled:', data);
       this.callData = null;
       this.callStatus = 'idle';
       this.emit('call:cancelled', data);
     });
 
-    socketService.on('call:busy', (data: any) => {
+    this.listen('call:busy', (data: any) => {
       console.log('📞 User busy:', data);
       this.callData = null;
       this.callStatus = 'idle';
@@ -152,7 +161,7 @@ class CallService {
     });
 
     
-    socketService.on('call:signal:offer', async (data: any) => {
+    this.listen('call:signal:offer', async (data: any) => {
       console.log('📞 Received offer via socket:', data);
       
       
@@ -164,21 +173,21 @@ class CallService {
       this.emit('call:signal:offer', data);
     });
 
-    socketService.on('call:signal:answer', async (data: any) => {
+    this.listen('call:signal:answer', async (data: any) => {
       console.log('📞 Received answer via socket:', data);
       
       
       this.emit('call:signal:answer', data);
     });
 
-    socketService.on('call:signal:hangup', (data: any) => {
+    this.listen('call:signal:hangup', (data: any) => {
       console.log('📞 Received hangup signal via socket:', data);
       this.callData = null;
       this.callStatus = 'idle';
       this.emit('call:ended', data);
     });
 
-    socketService.on('call:signal:ice', async (data: any) => {
+    this.listen('call:signal:ice', async (data: any) => {
       // Check if this is a hangup signal disguised as ICE
       if (data.candidate?.type === 'hangup') {
         console.log('📞 Received hangup via ICE channel');

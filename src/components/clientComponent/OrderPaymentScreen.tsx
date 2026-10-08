@@ -96,14 +96,14 @@ const OrderPaymentScreen: React.FC = () => {
     };
 
     
-    socketService.onOrderPaymentSuccess(handlePaymentSuccess);
-    socketService.onOrderPaymentFailed(handlePaymentFailed);
+    const offSuccess = socketService.onOrderPaymentSuccess(handlePaymentSuccess);
+    const offFailed = socketService.onOrderPaymentFailed(handlePaymentFailed);
 
     
     return () => {
       console.log('🧹 Cleaning up order payment socket listeners');
-      socketService.removeListener('order:payment:success');
-      socketService.removeListener('order:payment:failed');
+      offSuccess();
+      offFailed();
     };
   }, [reference, orderId, orderNumber, navigation]);
 

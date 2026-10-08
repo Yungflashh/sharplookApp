@@ -194,8 +194,8 @@ const ClientDashboardScreen: React.FC = () => {
   // ── Socket ──
   useEffect(() => {
     socketService.connect();
-    socketService.onNewMessage(() => setUnreadMessagesCount(p => p + 1));
-    return () => { socketService.removeListener('message:new'); };
+    const offNewMessage = socketService.onNewMessage(() => setUnreadMessagesCount(p => p + 1));
+    return offNewMessage;
   }, []);
 
   // ── Data helpers ──
