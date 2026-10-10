@@ -123,13 +123,19 @@ const ChatDetailScreen: React.FC = () => {
   const flatListRef      = useRef<FlatList>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const hasScrolledOnLoad = useRef(false);
+  // Read by socket handlers so presence changes don't re-run the socket effect
+  // (which would leave + rejoin the conversation each time).
+  const isOtherUserOnlineRef = useRef(false);
+  useEffect(() => { isOtherUserOnlineRef.current = isOtherUserOnline; }, [isOtherUserOnline]);
 
   // ── Socket setup ──────────────────────────────────────────────────────────
   useEffect(() => {
     if (!conversationId || !currentUserId) return;
     socketService.joinConversation(conversationId);
+    const idleActivity = (): UserActivity => (isOtherUserOnlineRef.current ? 'online' : 'offline');
+    const offs: Array<() => void> = [];
 
-    socketService.onMessageReceived((data) => {
+    offs.push(socketService.onMessageReceived((data) => {
       const newMessage = data.message;
       setMessages((prev) => {
         // Skip if we already have this exact message
@@ -154,9 +160,9 @@ const ChatDetailScreen: React.FC = () => {
       setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
       if (newMessage.sender._id !== currentUserId)
         socketService.markMessageAsDelivered(newMessage._id);
-    });
+    }));
 
-    socketService.onMessageStatus((data) => {
+    offs.push(socketService.onMessageStatus((data) => {
       setMessages((prev) =>
         prev.map((msg) =>
           msg._id === data.messageId
@@ -164,37 +170,37 @@ const ChatDetailScreen: React.FC = () => {
             : msg
         )
       );
-    });
+    }));
 
-    socketService.onTypingStart((data) => {
+    offs.push(socketService.onTypingStart((data) => {
       if (data.conversationId === conversationId && data.userId !== currentUserId) {
         setIsOtherUserTyping(true);
         setOtherUserActivity('typing');
         setTimeout(() => {
           setIsOtherUserTyping(false);
-          setOtherUserActivity(isOtherUserOnline ? 'online' : 'offline');
+          setOtherUserActivity(idleActivity());
         }, 5000);
       }
-    });
+    }));
 
-    socketService.onTypingStop((data) => {
+    offs.push(socketService.onTypingStop((data) => {
       if (data.conversationId === conversationId && data.userId !== currentUserId) {
         setIsOtherUserTyping(false);
-        setOtherUserActivity(isOtherUserOnline ? 'online' : 'offline');
+        setOtherUserActivity(idleActivity());
       }
-    });
+    }));
 
     ['recording:start', 'recording:stop', 'uploading:start', 'uploading:stop'].forEach((evt) => {
-      socketService.on(evt, (data: any) => {
+      offs.push(socketService.on(evt, (data: any) => {
         if (data.conversationId === conversationId && data.userId !== currentUserId) {
           if (evt === 'recording:start') setOtherUserActivity('recording');
           else if (evt === 'uploading:start') setOtherUserActivity('uploading');
-          else setOtherUserActivity(isOtherUserOnline ? 'online' : 'offline');
+          else setOtherUserActivity(idleActivity());
         }
-      });
+      }));
     });
 
-    socketService.onConversationRead((data) => {
+    offs.push(socketService.onConversationRead((data) => {
       if (data.conversationId === conversationId && data.readBy !== currentUserId) {
         setMessages((prev) =>
           prev.map((msg) =>
@@ -202,34 +208,30 @@ const ChatDetailScreen: React.FC = () => {
           )
         );
       }
-    });
+    }));
 
     return () => {
       socketService.leaveConversation(conversationId);
-      ['message:received','message:status','typing:start','typing:stop','recording:start',
-       'recording:stop','uploading:start','uploading:stop','message:reaction',
-       'message:deleted','conversation:read','joined:conversation'].forEach((e) =>
-        socketService.removeListener(e)
-      );
+      offs.forEach((off) => off());
     };
-  }, [conversationId, currentUserId, isOtherUserOnline]);
+  }, [conversationId, currentUserId]);
 
   useEffect(() => {
     if (!otherUserId) return;
     socketService.requestUserStatus([otherUserId]);
-    socketService.onUserStatusResponse((statuses) => {
+    const offResponse = socketService.onUserStatusResponse((statuses) => {
       const s = statuses.find((s) => s.userId === otherUserId);
       if (s) { setIsOtherUserOnline(s.isOnline); setOtherUserActivity(s.isOnline ? 'online' : 'offline'); }
     });
-    socketService.onUserStatus((data) => {
+    const offStatus = socketService.onUserStatus((data) => {
       if (data.userId === otherUserId) {
         setIsOtherUserOnline(data.isOnline);
         setOtherUserActivity(data.isOnline ? 'online' : 'offline');
       }
     });
     return () => {
-      socketService.removeListener('user:status');
-      socketService.removeListener('user:status:response');
+      offResponse();
+      offStatus();
     };
   }, [otherUserId]);
 
