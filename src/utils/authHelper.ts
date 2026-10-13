@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authAPI, handleAPIError } from '@/api/api';
+import { authAPI, notificationAPI, handleAPIError } from '@/api/api';
+import { notifyAuthChanged } from './authEvents';
 import { getFCMToken, getDeviceInfo } from './fcm'; // ✅ NEW IMPORT
 
 interface User {
@@ -100,6 +101,7 @@ export const loginUser = async (email: string, password: string): Promise<AuthRe
       // loader forever.
       await AsyncStorage.removeItem('emailVerificationPending');
       await updateLastActive();
+      notifyAuthChanged();
 
       const isVendor = user.isVendor === true;
 
@@ -176,6 +178,7 @@ export const registerUser = async (userData: {
         await AsyncStorage.setItem('refreshToken', refreshToken);
         await AsyncStorage.setItem('userData', JSON.stringify(user));
         await AsyncStorage.setItem('isAuthenticated', 'true');
+        notifyAuthChanged();
 
         return {
           success: true,
@@ -225,9 +228,16 @@ export const registerUser = async (userData: {
  * Logout user
  */
 export const logoutUser = async (): Promise<AuthResult> => {
+  // Stop this device receiving pushes for the account being logged out.
+  // Must run before authAPI.logout() while the access token is still valid.
+  const pushToken = await AsyncStorage.getItem('cachedFcmToken').catch(() => null);
+  if (pushToken) {
+    await notificationAPI.unregisterDeviceToken(pushToken).catch(() => {});
+  }
   try {
     await authAPI.logout();
     await AsyncStorage.multiRemove(['accessToken', 'refreshToken', 'userData', 'isAuthenticated', 'emailVerificationPending']);
+    notifyAuthChanged();
 
     return {
       success: true
@@ -237,6 +247,7 @@ export const logoutUser = async (): Promise<AuthResult> => {
 
     // Clear local storage even if API fails
     await AsyncStorage.multiRemove(['accessToken', 'refreshToken', 'userData', 'isAuthenticated', 'emailVerificationPending']);
+    notifyAuthChanged();
 
     const apiError = handleAPIError(error);
     console.error('❌ Logout API Error:', {
@@ -266,6 +277,7 @@ export const saveRegistrationAuth = async (
     ['userData', JSON.stringify(user)],
     ['emailVerificationPending', 'true'],
   ]);
+  notifyAuthChanged();
 };
 
 /**
@@ -274,6 +286,7 @@ export const saveRegistrationAuth = async (
  */
 export const confirmEmailVerification = async (): Promise<void> => {
   await AsyncStorage.removeItem('emailVerificationPending');
+  notifyAuthChanged();
 };
 
 /**
@@ -354,6 +367,7 @@ export const checkOnboardingStatus = async (): Promise<boolean> => {
 export const updateStoredUser = async (user: User): Promise<void> => {
   try {
     await AsyncStorage.setItem('userData', JSON.stringify(user));
+    notifyAuthChanged();
   } catch (error) {
     console.error('Error updating stored user:', error);
   }

@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { checkAuthStatus, checkOnboardingStatus, checkInactivityAndLogout, updateLastActive } from '@/utils/authHelper';
+import { onAuthChanged } from '@/utils/authEvents';
 import AuthNavigator from '@/navigation/AuthNavigator';
 import VendorProfileSetup from '@/screens/auth/VendorProfileSetup';
 import MessageScreen from '@/screens/vendor/MessageScreen';
@@ -143,10 +145,22 @@ const RootNavigator = () => {
   // Set up push notification listeners + register FCM token in background
   // (login itself no longer waits on FCM — we register it here after auth flips true)
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      // Covers every logout path (manual, inactivity, failed token refresh):
+      // drop the socket so the next account doesn't inherit this one's events.
+      socketService.disconnect();
+      return;
+    }
+
+    // Runs on cold start and on every fresh login. Call listeners live in the
+    // socket service registry, so they survive reconnects without re-adding.
+    socketService.connect();
+    callService.initialize();
 
     initializeFCM().then(async (token) => {
       if (token) {
+        // Cached so logoutUser can unregister this device's token
+        AsyncStorage.setItem('cachedFcmToken', token).catch(() => {});
         const deviceInfo = getDeviceInfo();
         await notificationAPI.registerDeviceToken({
           token,
@@ -178,21 +192,28 @@ const RootNavigator = () => {
     };
   }, [isAuthenticated]);
 
+  // Re-check auth whenever authHelper/api write tokens or user data (login,
+  // logout, failed refresh, email verified, user updated), and on foreground
+  // as a safety net. Replaces the old 1s AsyncStorage poll.
   useEffect(() => {
-    const interval = setInterval(async () => {
+    const syncAuth = async () => {
       const authStatus = await checkAuthStatus();
-      if (authStatus.isAuthenticated !== isAuthenticated) {
-        console.log('🔄 Auth state changed:', authStatus.isAuthenticated);
-        setIsAuthenticated(authStatus.isAuthenticated);
-        setIsVendor(authStatus.isVendor);
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated]);
+      setIsAuthenticated(authStatus.isAuthenticated);
+      setIsVendor(authStatus.isVendor);
+    };
+    const unsubscribe = onAuthChanged(syncAuth);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncAuth();
+    });
+    return () => {
+      unsubscribe();
+      sub.remove();
+    };
+  }, []);
 
   const initializeApp = async () => {
     const splashStart = Date.now();
-    const MIN_SPLASH_MS = 5000;
+    const MIN_SPLASH_MS = 1200;
     try {
       // ── CRITICAL PATH: resolve auth as fast as possible ──────────────────
       // checkAuthStatus reads from AsyncStorage — no network needed, very fast
@@ -234,29 +255,7 @@ const RootNavigator = () => {
     }
 
     // ── BACKGROUND TASKS: run after app is visible ────────────────────────
-    // Re-read auth (non-blocking) to kick off socket + notifications
-    const authStatus = await checkAuthStatus().catch(() => ({ isAuthenticated: false, isVendor: false }));
-
-    if (authStatus.isAuthenticated) {
-      // Connect socket in background
-      socketService.connect();
-      socketService.onConnected(() => {
-        callService.initialize();
-      });
-
-      // Register push notification token in background
-      initializeFCM().then(async (token) => {
-        if (token) {
-          const deviceInfo = getDeviceInfo();
-          await notificationAPI.registerDeviceToken({
-            token,
-            deviceType: deviceInfo.deviceType,
-            deviceName: deviceInfo.deviceName,
-          }).catch(() => {});
-          console.log('✅ Device token registered on app launch');
-        }
-      }).catch(() => {});
-    }
+    // Socket, calls and push registration are handled by the isAuthenticated effect above
 
     // Version check — small delay so network stack is ready, fully non-blocking
     setTimeout(async () => {
