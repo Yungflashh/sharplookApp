@@ -158,6 +158,7 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const insets = useSafeAreaInsets();
   const pinInputRef = useRef<TextInput>(null);
+  const verifyRequestIdRef = useRef(0);
 
   // Manual keyboard tracking: KAV inside a translucent Android modal adds
   // residual padding for the nav-bar insets even with the keyboard closed,
@@ -175,7 +176,7 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
 
   useEffect(() => {
     if (bankCode && accountNumber.length === 10) verifyAccount();
-    else { setAccountName(''); setAccountVerified(false); }
+    else { verifyRequestIdRef.current++; setVerifyingAccount(false); setAccountName(''); setAccountVerified(false); }
   }, [bankCode, accountNumber]);
 
   // Auto-submit as soon as the 4th PIN digit lands. Android's Confirm-tap has
@@ -201,11 +202,15 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
   };
 
   const verifyAccount = async () => {
+    // Tag each lookup so a slower, older response can't overwrite the
+    // result for the account number currently in the field.
+    const requestId = ++verifyRequestIdRef.current;
     try {
       setVerifyingAccount(true);
       setAccountName('');
       setAccountVerified(false);
       const response = await walletAPI.verifyBankAccount({ accountNumber, bankCode });
+      if (requestId !== verifyRequestIdRef.current) return;
       if (response.success && response.data?.accountName) {
         setAccountName(response.data.accountName);
         setAccountVerified(true);
@@ -213,10 +218,11 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
         toast.error('Verification Failed', 'Could not verify account. Please check and retry.');
       }
     } catch (error) {
+      if (requestId !== verifyRequestIdRef.current) return;
       const apiError = handleAPIError(error);
       toast.error('Verification Error', apiError.message);
     } finally {
-      setVerifyingAccount(false);
+      if (requestId === verifyRequestIdRef.current) setVerifyingAccount(false);
     }
   };
 
@@ -255,6 +261,8 @@ const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
         toast.success('Withdrawal Requested', 'Your request has been submitted and will be processed within 24 hours.');
         handleClose();
         onSuccess();
+      } else {
+        toast.error('Withdrawal Failed', response.message || 'Your withdrawal could not be submitted. Please try again.');
       }
     } catch (error) {
       const apiError = handleAPIError(error);
