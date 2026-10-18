@@ -156,6 +156,12 @@ const CheckoutScreen: React.FC = () => {
 
   const submittingRef = useRef(false);
 
+  // Wallet orders are created then paid in two calls. If the pay call fails,
+
+  // a retry must pay the same order instead of creating a duplicate.
+
+  const unpaidWalletOrderIdRef = useRef<string | null>(null);
+
   // ── Data loading ────────────────────────────────────────────────────────────
   useEffect(() => {
     const init = async () => {
@@ -265,6 +271,9 @@ const CheckoutScreen: React.FC = () => {
     else setStep(s => s - 1);
   };
 
+  // Order details changed — the unpaid order no longer matches, so start fresh.
+  useEffect(() => { unpaidWalletOrderIdRef.current = null; }, [cartItems, deliveryType, deliveryAddress]);
+
   const buildOrderData = (method: 'wallet' | 'card') => ({
     items: cartItems.map(i => ({ product: i.product._id, quantity: i.quantity, selectedVariant: i.selectedVariant })),
     deliveryType,
@@ -291,22 +300,29 @@ const CheckoutScreen: React.FC = () => {
         submittingRef.current = true;
         try {
           setPaymentProcessing(true);
-          const orderRes = await orderAPI.createOrder(buildOrderData('wallet'));
-          const order = orderRes?.data?.order;
-          if (!order?._id) {
-            toast.error('Payment failed', 'Something went wrong. Please try again.');
-            return;
+          let orderId = unpaidWalletOrderIdRef.current;
+          if (!orderId) {
+            const orderRes = await orderAPI.createOrder(buildOrderData('wallet'));
+            orderId = orderRes?.data?.order?._id ?? null;
+            if (!orderId) {
+              toast.error('Payment failed', orderRes?.message || 'Something went wrong. Please try again.');
+              return;
+            }
+            unpaidWalletOrderIdRef.current = orderId;
           }
-          const payRes = await paymentAPI.payOrderFromWallet(order._id);
+          const payRes = await paymentAPI.payOrderFromWallet(orderId);
           if (payRes.success) {
+            unpaidWalletOrderIdRef.current = null;
             await cartAPI.clearCart();
             toast.success('Payment Successful!', 'Your order has been placed!');
             navigation.dispatch(
               CommonActions.reset({
                 index: 1,
-                routes: [{ name: 'Main' }, { name: 'OrderDetail', params: { orderId: order._id, userType: 'customer' } }],
+                routes: [{ name: 'Main' }, { name: 'OrderDetail', params: { orderId, userType: 'customer' } }],
               })
             );
+          } else {
+            toast.error('Payment failed', payRes.message || 'Unable to process payment. Please try again.');
           }
         } catch (error) {
           toast.error('Payment failed', handleAPIError(error).message || 'Unable to process payment. Please try again.');
@@ -332,6 +348,8 @@ const CheckoutScreen: React.FC = () => {
           authorizationUrl: res.data.authorizationUrl,
           paymentType: 'order_payment',
         });
+      } else {
+        toast.error('Payment failed', res.message || 'Unable to initiate payment. Please try again.');
       }
     } catch (error) {
       toast.error('Payment failed', handleAPIError(error).message || 'Unable to initiate payment. Please try again.');
@@ -346,7 +364,7 @@ const CheckoutScreen: React.FC = () => {
     if (!amount || amount < 100) { toast.error('Minimum ₦100', 'Please enter at least ₦100'); return; }
     try {
       setAddBalanceLoading(true);
-      const res = await walletAPI.initializeWalletFunding(amount);
+      const res = await walletAPI.initializeWalletFunding(amount, { source: 'mobile_app', type: 'wallet_funding' });
       if (res.success) {
         setShowAddBalance(false);
         setAddAmount('');

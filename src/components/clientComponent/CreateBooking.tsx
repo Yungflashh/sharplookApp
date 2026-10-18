@@ -341,7 +341,7 @@ const CreateBookingScreen: React.FC = () => {
     }
     try {
       setAddBalanceLoading(true);
-      const res = await walletAPI.initializeWalletFunding(amount);
+      const res = await walletAPI.initializeWalletFunding(amount, { source: 'mobile_app', type: 'wallet_funding' });
       if (res.success) {
         setShowAddBalance(false);
         setAddAmount('');
@@ -435,7 +435,9 @@ const CreateBookingScreen: React.FC = () => {
 
       const bookingData: any = {
         service: service._id,
-        scheduledDate: selectedDate!.toISOString(),
+        // Send the picked calendar day as YYYY-MM-DD (same as RescheduleScreen).
+        // toISOString() on a local-midnight Date rolls back to the previous day in UTC.
+        scheduledDate: `${selectedDate!.getFullYear()}-${String(selectedDate!.getMonth() + 1).padStart(2, '0')}-${String(selectedDate!.getDate()).padStart(2, '0')}`,
         scheduledTime: fmt24h(pickerTime),
         serviceType: locationType,
         paymentMethod,
@@ -472,6 +474,8 @@ const CreateBookingScreen: React.FC = () => {
           );
           navigation.navigate('BookingDetail', { bookingId: res.data.booking._id });
         }
+      } else {
+        toast.error('Booking Error', res.message || 'Failed to create booking');
       }
     } catch (error: any) {
       const code = error.response?.data?.error?.code || error.response?.data?.code;
