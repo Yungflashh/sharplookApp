@@ -273,44 +273,30 @@ const BookingDetailScreen: React.FC = () => {
 
   // Real-time booking updates via socket
   useEffect(() => {
-    const attach = (s: any) => {
-      const onStartWaiting = (data: any) => {
+    const offs = [
+      socketService.on('booking:start:waiting', (data: any) => {
         if (data.bookingId !== bookingId) return;
         toast.info('Session Update', data.message || 'Session confirmation updated');
         fetchBookingDetails();
-      };
-      const onCompletionWaiting = (data: any) => {
+      }),
+      socketService.on('booking:completion:waiting', (data: any) => {
         if (data.bookingId !== bookingId) return;
         toast.info('Almost done!', data.message || 'Completion status updated');
         fetchBookingDetails();
-      };
-      s.on('booking:start:waiting', onStartWaiting);
-      s.on('booking:completion:waiting', onCompletionWaiting);
-      return () => {
-        s.off('booking:start:waiting', onStartWaiting);
-        s.off('booking:completion:waiting', onCompletionWaiting);
-      };
-    };
-
-    let cleanup: (() => void) | undefined;
-    const existing = socketService.getSocket();
-    if (existing) {
-      cleanup = attach(existing);
-    } else {
-      socketService.connect().then(() => {
-        const s = socketService.getSocket();
-        if (s) cleanup = attach(s);
-      });
-    }
-    return () => { if (cleanup) cleanup(); };
+      }),
+    ];
+    if (!socketService.getSocket()) socketService.connect();
+    return () => offs.forEach(off => off());
   }, [bookingId]);
 
+  // Poll only while a pending payment can still complete; stop at expiry.
   useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (booking?.paymentStatus === 'pending' && booking?.paymentExpiresAt) {
-      interval = setInterval(() => { fetchBookingDetails(); }, 5000);
-    }
-    return () => { if (interval) clearInterval(interval); };
+    if (booking?.paymentStatus !== 'pending' || !booking?.paymentExpiresAt) return;
+    const msLeft = new Date(booking.paymentExpiresAt).getTime() - Date.now();
+    if (!(msLeft > 0)) return;
+    const interval = setInterval(() => { fetchBookingDetails(); }, 5000);
+    const stop = setTimeout(() => clearInterval(interval), msLeft);
+    return () => { clearInterval(interval); clearTimeout(stop); };
   }, [booking?.paymentStatus, booking?.paymentExpiresAt]);
 
   const getServiceInfo = () => {

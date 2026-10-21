@@ -71,8 +71,30 @@ const PaymentScreen: React.FC = () => {
     LOG('Payment confirmed! bookingId to navigate:', id);
 
     if (!id) {
-      LOG('WARNING: no bookingId to navigate to — waiting for socket event to provide one');
-      return;
+      // Confirmed without a bookingId: look it up once from the reference,
+      // otherwise land on Main so the user isn't stuck on this screen.
+      LOG('WARNING: no bookingId after confirmation — looking it up');
+      let cancelled = false;
+      (async () => {
+        const ref = referenceRef.current || initialReference;
+        if (ref) {
+          try {
+            const res = await bookingAPI.verifyPaystackPayment(ref);
+            const foundId = res.data?.booking?._id;
+            if (foundId && !cancelled) {
+              bookingIdRef.current = foundId;
+              setConfirmedBookingId(foundId);
+              return;
+            }
+          } catch (_) {}
+        }
+        if (!cancelled) {
+          setTimeout(() => {
+            if (!cancelled) navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Main' }] }));
+          }, 3000);
+        }
+      })();
+      return () => { cancelled = true; };
     }
 
     setCountdown(3);
@@ -124,8 +146,20 @@ const PaymentScreen: React.FC = () => {
 
     LOG('⏱ Starting payment poll (5s interval)');
 
+    // Stop after ~2 minutes. The socket/push still confirm later, and the
+    // booking shows in the bookings list, so don't keep the user here forever.
+    const MAX_POLLS = 24;
+    let polls = 0;
+
     const poll = async () => {
       if (confirmedRef.current) return;
+      if (++polls > MAX_POLLS) {
+        clearInterval(interval);
+        LOG('⏱ Poll limit reached — leaving verifying screen');
+        toast.info('Still Processing', "We'll notify you once your payment is confirmed. You can check your bookings any time.");
+        navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Main' }] }));
+        return;
+      }
       try {
         const res = await bookingAPI.verifyPaystackPayment(ref);
         if (res.success) {
@@ -160,7 +194,6 @@ const PaymentScreen: React.FC = () => {
   // ── Socket setup ─────────────────────────────────────────────────────────
   useEffect(() => {
     let mounted = true;
-    let detach: (() => void) | undefined;
 
     const handlePaid = (data: any) => {
       LOG('>>> handlePaid fired. data:', JSON.stringify(data));
@@ -199,63 +232,23 @@ const PaymentScreen: React.FC = () => {
       }
     };
 
-    const attach = () => {
-      if (!mounted) return;
-      const socket = socketService.getSocket();
-
-      LOG('attach() called — socket exists:', !!socket, '| connected:', socket?.connected);
-      LOG('socket id:', socket?.id || 'N/A');
-
-      if (!socket) {
-        LOG('WARNING: socket is null after connect()!');
-        return;
-      }
-
-      setSocketConnected(socket.connected);
-
-      // Listen for ALL events so we can see what's actually arriving
-      socket.onAny((eventName: string, ...args: any[]) => {
-        LOG('📡 RAW socket event:', eventName, JSON.stringify(args));
-      });
-
-      socket.on('payment:success',        handlePaid);
-      socket.on('booking:created:paid',   handlePaid);
-      socket.on('payment:failed',         handleFailed);
-      socket.on('booking:payment:failed', handleFailed);
-      socket.on('connect',    () => { LOG('Socket connected'); if (mounted) setSocketConnected(true); });
-      socket.on('disconnect', (reason: string) => { LOG('Socket disconnected:', reason); if (mounted) setSocketConnected(false); });
-
-      LOG('✅ All listeners attached on socket', socket.id);
-
-      detach = () => {
-        LOG('Detaching socket listeners');
-        socket.offAny();
-        socket.off('payment:success',        handlePaid);
-        socket.off('booking:created:paid',   handlePaid);
-        socket.off('payment:failed',         handleFailed);
-        socket.off('booking:payment:failed', handleFailed);
-        socket.off('connect');
-        socket.off('disconnect');
-      };
-    };
-
-    const existing = socketService.getSocket();
-    LOG('On mount — existing socket:', !!existing, '| connected:', existing?.connected);
-
-    if (existing) {
-      attach();
-    } else {
-      LOG('No socket — calling connect()...');
-      socketService.connect().then(() => {
-        LOG('connect() resolved');
-        attach();
-      });
-    }
+    // Registered through socketService so they survive a socket rebuild, and
+    // each off() removes only our handler (not the service's own connect/disconnect).
+    const offs = [
+      socketService.on('payment:success',        handlePaid),
+      socketService.on('booking:created:paid',   handlePaid),
+      socketService.on('payment:failed',         handleFailed),
+      socketService.on('booking:payment:failed', handleFailed),
+      socketService.on('connect',    () => { LOG('Socket connected'); if (mounted) setSocketConnected(true); }),
+      socketService.on('disconnect', () => { LOG('Socket disconnected'); if (mounted) setSocketConnected(false); }),
+    ];
+    setSocketConnected(socketService.isSocketConnected());
+    if (!socketService.getSocket()) socketService.connect();
 
     return () => {
       LOG('Cleanup — unmounting PaymentScreen');
       mounted = false;
-      detach?.();
+      offs.forEach(off => off());
     };
   }, []);
 
@@ -439,14 +432,11 @@ const PaymentScreen: React.FC = () => {
             style={styles.viewBookingBtn}
             onPress={() => {
               const id = confirmedBookingId || bookingIdRef.current;
-              if (id) {
-                navigation.dispatch(
-                  CommonActions.reset({
-                    index: 1,
-                    routes: [{ name: 'Main' }, { name: 'BookingDetail', params: { bookingId: id } }],
-                  })
-                );
-              }
+              navigation.dispatch(
+                CommonActions.reset(id
+                  ? { index: 1, routes: [{ name: 'Main' }, { name: 'BookingDetail', params: { bookingId: id } }] }
+                  : { index: 0, routes: [{ name: 'Main' }] })
+              );
             }}
             activeOpacity={0.85}
           >
