@@ -7,6 +7,7 @@ import * as TrackingTransparency from 'expo-tracking-transparency';
 import { Platform, AppState, Alert } from 'react-native';
 import * as Updates from 'expo-updates';
 import { ToastProvider } from '@/components/ui/Toast';
+import ErrorBoundary from '@/components/ErrorBoundary';
 
 import './global.css';
 
@@ -89,11 +90,13 @@ export default function App() {
   }, [isReady]);
 
   return (
-    <ToastProvider>
-      <NavigationContainer linking={linking} ref={navigationRef}>
-        <RootNavigator />
-        <StatusBar style="auto" />
-      </NavigationContainer>
-    </ToastProvider>
+    <ErrorBoundary>
+      <ToastProvider>
+        <NavigationContainer linking={linking} ref={navigationRef}>
+          <RootNavigator />
+          <StatusBar style="auto" />
+        </NavigationContainer>
+      </ToastProvider>
+    </ErrorBoundary>
   );
 }
