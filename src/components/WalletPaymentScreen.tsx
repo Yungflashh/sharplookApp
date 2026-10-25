@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   StatusBar,
   Dimensions,
   Alert,
+  AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -74,56 +75,97 @@ const WalletPaymentScreen: React.FC = () => {
       }
     };
 
-    const attach = (socket: any) => {
-      if (!mounted || !socket) return;
-      setSocketConnected(socket.connected);
-      if (isOrderPay) {
-        socket.on('order:payment:success', handleOrderSuccess);
-        socket.on('order:payment:failed', handlePaymentFailed);
-      } else {
-        socket.on('wallet:funded', handlePaymentSuccess);
-        socket.on('wallet:funding:failed', handlePaymentFailed);
-      }
-      socket.on('connect', () => { if (mounted) setSocketConnected(true); });
-      socket.on('disconnect', () => { if (mounted) setSocketConnected(false); });
-    };
-
-    const existing = socketService.getSocket();
-    if (existing) {
-      attach(existing);
-    } else {
-      socketService.connect().then(() => {
-        attach(socketService.getSocket());
-      });
-    }
+    // Through socketService so each off() removes only our handler —
+    // socket.off('connect') used to strip the service's own connect tracking.
+    const offs = [
+      ...(isOrderPay
+        ? [
+            socketService.on('order:payment:success', handleOrderSuccess),
+            socketService.on('order:payment:failed', handlePaymentFailed),
+          ]
+        : [
+            socketService.on('wallet:funded', handlePaymentSuccess),
+            socketService.on('wallet:funding:failed', handlePaymentFailed),
+          ]),
+      socketService.on('connect', () => { if (mounted) setSocketConnected(true); }),
+      socketService.on('disconnect', () => { if (mounted) setSocketConnected(false); }),
+    ];
+    setSocketConnected(socketService.isSocketConnected());
+    if (!socketService.getSocket()) socketService.connect();
 
     return () => {
       mounted = false;
-      const s = socketService.getSocket();
-      if (s) {
-        if (isOrderPay) {
-          s.off('order:payment:success', handleOrderSuccess);
-          s.off('order:payment:failed', handlePaymentFailed);
-        } else {
-          s.off('wallet:funded', handlePaymentSuccess);
-          s.off('wallet:funding:failed', handlePaymentFailed);
-        }
-        s.off('connect');
-        s.off('disconnect');
-      }
+      offs.forEach(off => off());
     };
   }, [reference, navigation, isOrderPay]);
 
-  const verifyPayment = async () => {
-    if (verifying || paymentConfirmed) return;
+  // ── Automatic verification ────────────────────────────────────────────────
+  // Used to rely only on the socket event, so a dropped socket meant the user
+  // sat here until they tapped the button. Now we also check the server
+  // ourselves: fast once Paystack redirects back, slow in the background, and
+  // whenever the app returns to the foreground (e.g. after a bank-app transfer).
+  const confirmedRef = useRef(false);
+  const verifyingRef = useRef(false);
+  const [callbackSeen, setCallbackSeen] = useState(false);
+  useEffect(() => { confirmedRef.current = paymentConfirmed; }, [paymentConfirmed]);
+
+  const autoCheck = () => { verifyPayment(true); };
+
+  // Fast poll after Paystack's redirect: every 4s for ~2 min
+  useEffect(() => {
+    if (!callbackSeen || paymentConfirmed) return;
+    autoCheck();
+    let n = 0;
+    const id = setInterval(() => {
+      if (confirmedRef.current || ++n > 30) { clearInterval(id); return; }
+      autoCheck();
+    }, 4000);
+    return () => clearInterval(id);
+  }, [callbackSeen, paymentConfirmed]);
+
+  // Slow background check (bank transfers don't redirect until they land):
+  // every 15s for ~5 min, starting 20s in.
+  useEffect(() => {
+    if (paymentConfirmed) return;
+    let n = 0;
+    let id: ReturnType<typeof setInterval> | undefined;
+    const start = setTimeout(() => {
+      id = setInterval(() => {
+        if (confirmedRef.current || ++n > 20) { if (id) clearInterval(id); return; }
+        autoCheck();
+      }, 15000);
+    }, 20000);
+    return () => { clearTimeout(start); if (id) clearInterval(id); };
+  }, [paymentConfirmed]);
+
+  // Re-check when the user comes back to the app
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !confirmedRef.current) autoCheck();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const isPaystackCallback = (url: string) =>
+    url.startsWith('lookreal://') ||
+    url.startsWith('sharplook://') ||
+    url.includes('trxref=');
+
+  const verifyPayment = async (silent = false) => {
+    if (verifyingRef.current || confirmedRef.current) return;
+    verifyingRef.current = true;
+    // Silent (automatic) checks never toast unless the payment is confirmed.
+    const notify = silent
+      ? { ...toast, info: () => {}, error: () => {} }
+      : toast;
     try {
-      setVerifying(true);
+      if (!silent) setVerifying(true);
       if (paymentType === 'tier_upgrade') {
         const response = await api.get(`/subscriptions/verify-tier/${reference}`);
         if (response.data.success) {
           setPaymentConfirmed(true);
         } else {
-          toast.error('Error', response.data.message || 'Could not verify upgrade.');
+          notify.error('Error', response.data.message || 'Could not verify upgrade.');
         }
       } else if (isOrderPay) {
         const res = await orderAPI.verifyOrderByReference(reference);
@@ -132,7 +174,7 @@ const WalletPaymentScreen: React.FC = () => {
           setConfirmedOrderId(data.orderId);
           setPaymentConfirmed(true);
         } else {
-          toast.info('Payment Pending', 'Still processing — please wait a moment and try again.');
+          notify.info('Payment Pending', 'Still processing — please wait a moment and try again.');
         }
       } else {
         const response = await walletAPI.verifyWalletFunding(reference);
@@ -142,19 +184,20 @@ const WalletPaymentScreen: React.FC = () => {
             setPaymentConfirmed(true);
             toast.success('Wallet Funded!', `₦${amount.toLocaleString()} added to your wallet`);
           } else if (status === 'failed') {
-            toast.error('Payment Failed', 'Your payment could not be processed.');
+            notify.error('Payment Failed', 'Your payment could not be processed.');
           } else {
-            toast.info('Payment Pending', 'Still processing — please wait a moment and try again.');
+            notify.info('Payment Pending', 'Still processing — please wait a moment and try again.');
           }
         } else {
-          toast.error('Error', 'Could not verify payment.');
+          notify.error('Error', 'Could not verify payment.');
         }
       }
     } catch (error) {
       const apiError = handleAPIError(error);
-      toast.error('Error', apiError.message || 'Verification failed.');
+      notify.error('Error', apiError.message || 'Verification failed.');
     } finally {
-      setVerifying(false);
+      verifyingRef.current = false;
+      if (!silent) setVerifying(false);
     }
   };
 
@@ -280,6 +323,19 @@ const WalletPaymentScreen: React.FC = () => {
           <WebView
             source={{ uri: authorizationUrl }}
             onError={handleWebViewError}
+            // Paystack redirects to our lookreal:// callback when checkout
+            // finishes. Catch it (the WebView can't load that scheme) and start
+            // checking the server straight away instead of waiting for a tap.
+            onShouldStartLoadWithRequest={(req) => {
+              if (req.url.startsWith('lookreal://') || req.url.startsWith('sharplook://')) {
+                setCallbackSeen(true);
+                return false;
+              }
+              return true;
+            }}
+            onNavigationStateChange={(nav) => {
+              if (nav.url && isPaystackCallback(nav.url)) setCallbackSeen(true);
+            }}
             startInLoadingState
             renderLoading={() => (
               <View style={s.loadingBox}>
@@ -301,7 +357,7 @@ const WalletPaymentScreen: React.FC = () => {
           {showManualButton && (
             <View style={[s.verifyBar, { paddingBottom: insets.bottom + 10 }]}>
               <TouchableOpacity
-                onPress={verifyPayment}
+                onPress={() => verifyPayment()}
                 disabled={verifying}
                 activeOpacity={0.85}
                 style={{ borderRadius: 14, overflow: 'hidden' }}
