@@ -37,6 +37,14 @@ interface OfferResponse {
     respondedAt: string;
     isAccepted: boolean;
   }>;
+  // Populated by the server only when this vendor's proposal won
+  bookingId?: {
+    _id: string;
+    status: string;
+    vendorAmount?: number;
+    promoApplied?: boolean;
+    promoBonusAmount?: number;
+  } | null;
 }
 
 const STATUS_MAP: Record<string, { label: string; bg: string; color: string }> = {
@@ -279,10 +287,28 @@ const VendorMyResponsesScreen: React.FC = () => {
 
                 {/* Status note */}
                 {myResp.isAccepted && (
-                  <View style={s.statusNote}>
-                    <Ionicons name="checkmark-circle" size={15} color="#059669" />
-                    <Text style={[s.statusNoteTxt, { color: '#065F46' }]}>Your proposal was accepted — booking created!</Text>
-                  </View>
+                  <TouchableOpacity
+                    activeOpacity={offer.bookingId?._id ? 0.8 : 1}
+                    disabled={!offer.bookingId?._id}
+                    onPress={() => offer.bookingId?._id && navigation.navigate('BookingDetail', { bookingId: offer.bookingId._id })}
+                  >
+                    <View style={s.statusNote}>
+                      <Ionicons name="checkmark-circle" size={15} color="#059669" />
+                      <Text style={[s.statusNoteTxt, { color: '#065F46', flex: 1 }]}>
+                        Your proposal was accepted — booking created!
+                        {offer.bookingId?.vendorAmount != null ? ` You earn ₦${Number(offer.bookingId.vendorAmount).toLocaleString()}.` : ''}
+                      </Text>
+                      {offer.bookingId?._id && <Ionicons name="chevron-forward" size={15} color="#059669" />}
+                    </View>
+                    {offer.bookingId?.promoApplied && (
+                      <View style={[s.statusNote, { backgroundColor: '#FEE2F0', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, marginTop: 6 }]}>
+                        <Ionicons name="gift" size={15} color="#E04079" />
+                        <Text style={[s.statusNoteTxt, { color: '#B5315F' }]}>
+                          Promo · +₦{Number(offer.bookingId.promoBonusAmount ?? 0).toLocaleString()} bonus when you complete this booking
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
                 )}
                 {!hasCounter && !myResp.isAccepted && offer.status === 'open' && (
                   <View style={s.statusNote}>
