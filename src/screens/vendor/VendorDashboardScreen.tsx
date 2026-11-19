@@ -87,7 +87,7 @@ const VendorDashboardScreen: React.FC = () => {
   useEffect(() => {
     socketService.connect();
     const offs = [
-      socketService.onNewMessage(() => setMsgs(p => p + 1)),
+      socketService.onNewMessage(() => loadCounts()), // server count — event also fires for messages you send
       socketService.onNewOffer(() => setOfferCount(p => p + 1)),
       socketService.onKycStatusChanged((data) => {
       setKycStatus(data.kycStatus);

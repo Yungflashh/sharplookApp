@@ -778,6 +778,7 @@ const ChatDetailScreen: React.FC = () => {
               isMyMessage={item.sender._id === currentUserId}
               isHighlighted={item._id === highlightedMessageId}
               onReply={() => setReplyingTo(item)}
+              onRetry={handleRetryMessage}
               onScrollToReply={scrollToMessage}
               otherUser={otherUser}
               formatMessageTime={formatMessageTime}
@@ -1065,7 +1066,8 @@ const SwipeableMessage: React.FC<{
   audioProgress: Record<string, number>;
   audioDurations: Record<string, number>;
   onPlayAudio: (url: string, id: string) => void;
-}> = ({ message, isMyMessage, isHighlighted, onReply, onScrollToReply, otherUser, formatMessageTime, playingAudioId, audioProgress, audioDurations, onPlayAudio }) => {
+  onRetry: (m: Message) => void;
+}> = ({ message, isMyMessage, isHighlighted, onReply, onScrollToReply, otherUser, formatMessageTime, playingAudioId, audioProgress, audioDurations, onPlayAudio, onRetry }) => {
   const translateX = useRef(new Animated.Value(0)).current;
 
   const panResponder = useRef(
@@ -1250,7 +1252,7 @@ const SwipeableMessage: React.FC<{
                   {formatMessageTime(message.createdAt)}
                 </Text>
                 {message.status === 'failed' ? (
-                  <TouchableOpacity onPress={() => handleRetryMessage(message)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <TouchableOpacity onPress={() => onRetry(message)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                     <Ionicons name="alert-circle" size={14} color="#EF4444" />
                   </TouchableOpacity>
                 ) : message.status === 'sending' ? (
