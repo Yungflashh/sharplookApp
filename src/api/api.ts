@@ -187,10 +187,6 @@ export const authAPI = {
     });
     return response.data;
   },
-  resendVerification: async (email: string) => {
-    const response = await api.post('/auth/resend-verification', { email });
-    return response.data;
-  },
   changePassword: async (currentPassword: string, newPassword: string) => {
     const response = await api.post('/auth/change-password', { currentPassword, newPassword });
     return response.data;
