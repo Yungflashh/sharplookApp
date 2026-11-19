@@ -61,7 +61,6 @@ import { initializeFCM, onForegroundNotification, onNotificationTap, getDeviceIn
 import { notificationAPI, appAPI } from '@/api/api';
 import Constants from 'expo-constants';
 import UpdateModal from '@/components/UpdateModal';
-import * as ExpoUpdates from 'expo-updates';
 import ReferralScreen from '@/components/ReferralScreen';
 import ReferralLeaderboard from '@/components/ReferralLeaderBoard';
 import ApplyReferralCode from '@/components/ApplyReferralCode';
@@ -272,20 +271,10 @@ const RootNavigator = () => {
         // Non-critical — never block app launch
       }
 
-      // OTA update check — also non-blocking
-      if (!__DEV__) {
-        try {
-          const update = await ExpoUpdates.checkForUpdateAsync();
-          if (update.isAvailable) {
-            console.log('📦 OTA update available — downloading...');
-            await ExpoUpdates.fetchUpdateAsync();
-            console.log('✅ OTA update downloaded — reloading app');
-            await ExpoUpdates.reloadAsync();
-          }
-        } catch {
-          // Never block app launch due to OTA failure
-        }
-      }
+      // OTA updates are handled in App.tsx, which downloads in the background
+      // and ASKS before restarting (otherwise it applies on next launch).
+      // This used to force-reload ~1.5s after launch, which could kill a
+      // booking or Paystack payment the user had just started.
     }, 1500);
   };
 
