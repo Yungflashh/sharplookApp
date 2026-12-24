@@ -119,6 +119,11 @@ const ResetPasswordScreen = ({ route, navigation }: Props) => {
       setError('Password must be at least 8 characters');
       return;
     }
+    // Same rule as the server
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])/.test(newPassword)) {
+      setError('Use at least one capital letter, one small letter, one number and one symbol (@$!%*?&)');
+      return;
+    }
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match');
       return;
@@ -126,7 +131,7 @@ const ResetPasswordScreen = ({ route, navigation }: Props) => {
     setLoading(true);
     setError('');
     try {
-      await authAPI.resetPassword(token, newPassword);
+      await authAPI.resetPassword(email, token, newPassword);
       toast.success('Password reset successfully!');
       setTimeout(() => navigation.replace('Login'), 1200);
     } catch (err: any) {

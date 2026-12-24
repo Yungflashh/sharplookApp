@@ -174,16 +174,19 @@ export const authAPI = {
     });
     return response.data;
   },
-  resetPassword: async (token: string, newPassword: string) => {
+  resetPassword: async (email: string, token: string, newPassword: string) => {
     const response = await api.post('/auth/reset-password', {
+      email,
       token,
-      newPassword
+      password: newPassword,
+      confirmPassword: newPassword
     });
     return response.data;
   },
-  verifyEmail: async (token: string) => {
+  verifyEmail: async (token: string, email?: string) => {
     const response = await api.post('/auth/verify-email', {
-      token
+      token,
+      ...(email ? { email } : {})
     });
     return response.data;
   },

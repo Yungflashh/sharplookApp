@@ -100,7 +100,7 @@ const VerifyOtpScreen = ({ route, navigation }: Props) => {
     setLoading(true);
     setError('');
     try {
-      await authAPI.verifyEmail(otpValue);
+      await authAPI.verifyEmail(otpValue, email.trim().toLowerCase());
 
       setSuccess(
         isVendor
