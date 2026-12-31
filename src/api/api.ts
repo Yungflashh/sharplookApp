@@ -23,7 +23,7 @@ export const refreshAccessToken = (): Promise<string> => {
       const refreshToken = await AsyncStorage.getItem('refreshToken');
       if (!refreshToken) throw new Error('No refresh token');
       try {
-        const response = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken });
+        const response = await axios.post(`${API_BASE_URL}/auth/refresh-token`, { refreshToken });
         const { accessToken, refreshToken: newRefreshToken } = response.data.data;
         await AsyncStorage.setItem('accessToken', accessToken);
         if (newRefreshToken) await AsyncStorage.setItem('refreshToken', newRefreshToken);
@@ -201,7 +201,7 @@ export const authAPI = {
     return response.data;
   },
   refreshToken: async (refreshToken: string) => {
-    const response = await api.post('/auth/refresh', {
+    const response = await api.post('/auth/refresh-token', {
       refreshToken
     });
     return response.data;
